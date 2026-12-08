@@ -78,7 +78,7 @@ RETURNS VOID AS $$
 DECLARE
     project_url TEXT;
 BEGIN
-    -- Obtener la URL del proyecto usando la función existente o fallback
+    -- Obtener la URL del proyecto desde Vault o app.settings
     BEGIN
         SELECT public.get_project_url() INTO project_url;
     EXCEPTION WHEN OTHERS THEN
@@ -86,7 +86,12 @@ BEGIN
     END;
 
     IF project_url IS NULL OR project_url = '' THEN
-        project_url := 'https://hsspvhxneuetpatafdzy.supabase.co';
+        project_url := NULLIF(current_setting('app.settings.supabase_url', true), '');
+    END IF;
+
+    IF project_url IS NULL OR project_url = '' THEN
+        RAISE WARNING 'Secret supabase_url no configurado en Vault; omitiendo sync-exchange-rates.';
+        RETURN;
     END IF;
 
     -- Llamar a la Edge Function sync-exchange-rates
