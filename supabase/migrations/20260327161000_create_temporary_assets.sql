@@ -54,7 +54,7 @@ SELECT cron.schedule(
     $$
     SELECT
       net.http_post(
-        url := 'https://hsspvhxneuetpatafdzy.supabase.co/functions/v1/cleanup-temp-assets',
+        url := (public.get_project_url() || '/functions/v1/cleanup-temp-assets'),
         headers := '{"Content-Type": "application/json", "Authorization": "Bearer SERVICE_ROLE_KEY"}'::jsonb,
         body := '{}'::jsonb
       ) as request_id;

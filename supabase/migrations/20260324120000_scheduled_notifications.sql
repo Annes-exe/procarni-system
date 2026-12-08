@@ -4,11 +4,19 @@ CREATE EXTENSION IF NOT EXISTS pg_cron;
 CREATE EXTENSION IF NOT EXISTS supabase_vault;
 
 -- 2. Configuración de la URL del proyecto en el Vault
--- IMPORTANTE: Cambiar la URL por la de producción al ejecutar en ese entorno
+-- IMPORTANTE: Configurar el secreto 'supabase_url' por entorno desde el Dashboard o SQL Editor:
+--   SELECT vault.create_secret('<PROJECT_URL>', 'supabase_url', 'URL base del proyecto para Edge Functions');
 DO $$
+DECLARE
+    v_configured_url TEXT;
 BEGIN
+    v_configured_url := NULLIF(current_setting('app.settings.supabase_url', true), '');
     IF NOT EXISTS (SELECT 1 FROM vault.secrets WHERE name = 'supabase_url') THEN
-        PERFORM vault.create_secret('https://hsspvhxneuetpatafdzy.supabase.co', 'supabase_url', 'URL base del proyecto para Edge Functions');
+        IF v_configured_url IS NOT NULL THEN
+            PERFORM vault.create_secret(v_configured_url, 'supabase_url', 'URL base del proyecto para Edge Functions');
+        ELSE
+            RAISE NOTICE 'Secreto supabase_url no encontrado en vault.secrets. Créelo manualmente para este entorno.';
+        END IF;
     END IF;
 END $$;
 
@@ -67,7 +75,18 @@ RETURNS VOID AS $$
 DECLARE
     r RECORD;
     next_interval INTERVAL;
+    v_project_url TEXT;
 BEGIN
+    v_project_url := COALESCE(
+        public.get_project_url(),
+        NULLIF(current_setting('app.settings.supabase_url', true), '')
+    );
+
+    IF v_project_url IS NULL OR v_project_url = '' THEN
+        RAISE WARNING 'Secret supabase_url no configurado en Vault; omitiendo process_repush_queue.';
+        RETURN;
+    END IF;
+
     FOR r IN 
         SELECT sr.*, n.title, n.message, n.user_id, n.type, n.is_read
         FROM public.scheduled_repush sr
@@ -82,7 +101,7 @@ BEGIN
 
         -- Disparar Edge Function (Modo RETRY)
         PERFORM net.http_post(
-            url := (public.get_project_url() || '/functions/v1/send-notification'),
+            url := (v_project_url || '/functions/v1/send-notification'),
             headers := '{"Content-Type": "application/json"}'::jsonb,
             body := jsonb_build_object(
                 'type', 'RETRY',
@@ -114,19 +133,30 @@ $$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = public;
 -- 7. Modificar el disparador inicial de notificaciones
 CREATE OR REPLACE FUNCTION public.handle_new_notification_push()
 RETURNS TRIGGER AS $$
+DECLARE
+    v_project_url TEXT;
 BEGIN
   -- Primer aviso inmediato (Solo para recordatorios)
   IF NEW.type = 'reminder' THEN
-    PERFORM net.http_post(
-        url := (public.get_project_url() || '/functions/v1/send-notification'),
-        headers := '{"Content-Type": "application/json"}'::jsonb,
-        body := jsonb_build_object(
-          'type', 'INSERT',
-          'table', 'notifications',
-          'record', row_to_json(NEW),
-          'schema', 'public'
-        )
+    v_project_url := COALESCE(
+        public.get_project_url(),
+        NULLIF(current_setting('app.settings.supabase_url', true), '')
     );
+
+    IF v_project_url IS NOT NULL AND v_project_url <> '' THEN
+      PERFORM net.http_post(
+          url := (v_project_url || '/functions/v1/send-notification'),
+          headers := '{"Content-Type": "application/json"}'::jsonb,
+          body := jsonb_build_object(
+            'type', 'INSERT',
+            'table', 'notifications',
+            'record', row_to_json(NEW),
+            'schema', 'public'
+          )
+      );
+    ELSE
+      RAISE WARNING 'Secret supabase_url no configurado en Vault; omitiendo push inicial.';
+    END IF;
 
     -- Agendar el PRIMER re-intento (+2 horas desde ahora)
     INSERT INTO public.scheduled_repush (notification_id, next_push_at, interval_index)
