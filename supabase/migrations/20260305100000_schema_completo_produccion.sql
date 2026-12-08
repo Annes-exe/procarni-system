@@ -92,7 +92,8 @@ CREATE TABLE IF NOT EXISTS public.supplier_materials (
   specification TEXT,
   user_id UUID REFERENCES auth.users(id),
   created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
-  updated_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
+  updated_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
+  CONSTRAINT uq_supplier_materials_supplier_material UNIQUE (supplier_id, material_id)
 );
 ALTER TABLE public.supplier_materials ENABLE ROW LEVEL SECURITY;
 CREATE POLICY "Authenticated users can view supplier_materials" ON public.supplier_materials FOR SELECT TO authenticated USING (true);
