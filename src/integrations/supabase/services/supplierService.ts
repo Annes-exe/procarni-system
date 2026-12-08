@@ -427,6 +427,31 @@ const SupplierService = {
       return false;
     }
   },
+
+  getMergeStats: async (
+    sourceSupplierId: string
+  ): Promise<{ poCount: number; qrCount: number; branchesCount: number }> => {
+    if (!sourceSupplierId) return { poCount: 0, qrCount: 0, branchesCount: 0 };
+    const [poRes, qrRes, branchRes] = await Promise.all([
+      supabase
+        .from('purchase_orders')
+        .select('*', { count: 'exact', head: true })
+        .eq('supplier_id', sourceSupplierId),
+      supabase
+        .from('quote_requests')
+        .select('*', { count: 'exact', head: true })
+        .eq('supplier_id', sourceSupplierId),
+      supabase
+        .from('supplier_branches')
+        .select('*', { count: 'exact', head: true })
+        .eq('supplier_id', sourceSupplierId),
+    ]);
+    return {
+      poCount: poRes.count || 0,
+      qrCount: qrRes.count || 0,
+      branchesCount: branchRes.count || 0,
+    };
+  },
 };
 
 export const {
@@ -439,6 +464,7 @@ export const {
   getById: getSupplierDetails,
   getPaginated: getPaginatedSuppliers,
   mergeSuppliers,
+  getMergeStats: getSupplierMergeStats,
 } = SupplierService;
 
 export default SupplierService;

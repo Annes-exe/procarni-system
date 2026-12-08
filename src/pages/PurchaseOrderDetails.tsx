@@ -7,7 +7,8 @@ import { ArrowLeft, Edit, FileText, Mail, CheckCircle, Smartphone, Printer, More
 
 import { purchaseOrderService } from '@/services/purchaseOrderService';
 import TransitReportDialog from '@/components/TransitReportDialog';
-import { supabase } from '@/integrations/supabase/client';
+import SupabasePurchaseOrderService from '@/integrations/supabase/services/purchaseOrderService';
+import { notificationService } from '@/integrations/supabase/services/notificationService';
 import { logAudit } from '@/integrations/supabase/services/auditLogService';
 import { showError, showSuccess, showLoading, dismissToast } from '@/utils/toast';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
@@ -278,12 +279,7 @@ const PurchaseOrderDetails = () => {
         updates.reception_status = 'En tránsito';
       }
 
-      const { error } = await supabase
-        .from('purchase_orders')
-        .update(updates)
-        .eq('id', order.id);
-
-      if (error) throw error;
+      await SupabasePurchaseOrderService.approveOrder(order.id, updates);
 
       // Log Audit if sent to transit
       if (sendToTransit) {
@@ -302,7 +298,7 @@ const PurchaseOrderDetails = () => {
 
       // Create Notification on status change
       try {
-        await supabase.from('notifications').insert({
+        await notificationService.createNotification({
           user_id: order.user_id,
           title: 'Estado de OC Cambiado',
           message: `La OC ha cambiado a: ${isCreditApprove ? 'Crédito' : 'Aprobada'}${sendToTransit ? ' y se ha enviado a Tránsito' : ''}`,
@@ -340,39 +336,12 @@ const PurchaseOrderDetails = () => {
     const toastId = showLoading('Registrando pago...');
 
     try {
-      // 1. Update purchase order status to Paid and paid_amount to the full total
-      const { error: updateError } = await supabase
-        .from('purchase_orders')
-        .update({ status: 'Paid', paid_amount: totals.total })
-        .eq('id', order.id);
-
-      if (updateError) throw updateError;
-
-      // 2. Insert into payment_transactions (Kardex log) for the remaining balance
-      const currentPaid = order.paid_amount || 0;
-      const remainingAmount = Number((totals.total - currentPaid).toFixed(2));
-
-      if (remainingAmount > 0) {
-        const { data: userData } = await supabase.auth.getUser();
-        const userId = userData?.user?.id || null;
-
-        const { error: txError } = await supabase
-          .from('payment_transactions')
-          .insert({
-            order_id: order.id,
-            order_type: 'purchase_order',
-            amount: remainingAmount,
-            currency: order.currency,
-            exchange_rate: null,
-            converted_amount: remainingAmount,
-            registered_by: userId,
-            previous_paid: currentPaid,
-            new_paid: totals.total,
-            notes: 'Pago completo de saldo remanente registrado'
-          });
-
-        if (txError) throw txError;
-      }
+      await SupabasePurchaseOrderService.markOrderPaid(
+        order.id,
+        totals.total,
+        order.paid_amount || 0,
+        order.currency
+      );
 
       showSuccess('Orden de Compra marcada como pagada exitosamente.');
       queryClient.invalidateQueries({ queryKey: ['purchaseOrderDetails', id] });
