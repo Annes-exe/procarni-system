@@ -1,8 +1,6 @@
-import CategoryMigrationModal from '@/components/CategoryMigrationModal';
-import { useSession } from '@/components/SessionContextProvider';
 import React, { useState } from 'react';
 import { useQuery, useMutation, useQueryClient, keepPreviousData } from '@tanstack/react-query';
-import { supabase } from '@/integrations/supabase/client';
+import MaterialCleanupService from '@/integrations/supabase/services/materialCleanupService';
 import { Material } from '@/integrations/supabase/types';
 import MaterialResolutionModal from '@/components/MaterialResolutionModal';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
@@ -10,115 +8,12 @@ import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { AlertCircle, Combine, Search, Network, History, Undo, Info, EyeOff, RotateCcw, Sparkles, Wrench, ArrowRight, Loader2, FolderSync } from 'lucide-react';
-import { getAllMaterials, getAllMaterialCategories } from '@/integrations/supabase/data';
+import { getAllMaterialCategories } from '@/integrations/supabase/data';
 import { showSuccess, showError } from '@/utils/toast';
 import { cn } from '@/lib/utils';
 import { Switch } from '@/components/ui/switch';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-
-interface UnifiedSuggestion {
-  target_id: string;
-  target_name: string;
-  source_id: string;
-  source_name: string;
-  similarity_score: number;
-  is_dirty_migration?: boolean;
-}
-
-const getUnifiedSuggestions = async () => {
-  const { data: fusionData, error: fusionError } = await supabase
-    .from('vw_material_fusion_suggestions')
-    .select('*')
-    .limit(100);
-    
-  if (fusionError) throw fusionError;
-
-  const { data: migrationData, error: migrationError } = await supabase
-    .from('vw_soft_migration_suggestions')
-    .select('*')
-    .limit(100);
-
-  if (migrationError) throw migrationError;
-
-  const { data: ignoredData, error: ignoredError } = await supabase
-    .from('ignored_material_matches')
-    .select('target_id, source_id');
-
-  if (ignoredError) throw ignoredError;
-
-  const ignoredPairs = new Set<string>();
-  (ignoredData || []).forEach((row: any) => {
-    ignoredPairs.add(`${row.target_id}-${row.source_id}`);
-    ignoredPairs.add(`${row.source_id}-${row.target_id}`);
-  });
-
-  const map = new Map<string, UnifiedSuggestion>();
-
-  (migrationData || []).forEach((row: any) => {
-    const key = `${row.master_id}-${row.dirty_id}`;
-    const reverseKey = `${row.dirty_id}-${row.master_id}`;
-    if (ignoredPairs.has(key) || ignoredPairs.has(reverseKey)) return;
-
-    map.set(key, {
-      target_id: row.master_id,
-      target_name: row.master_name,
-      source_id: row.dirty_id,
-      source_name: row.dirty_name,
-      similarity_score: row.similarity_score,
-      is_dirty_migration: true
-    });
-  });
-
-  (fusionData || []).forEach((row: any) => {
-    const key = `${row.target_id}-${row.source_id}`;
-    const reverseKey = `${row.source_id}-${row.target_id}`;
-    
-    if (ignoredPairs.has(key) || ignoredPairs.has(reverseKey)) return;
-
-    if (!map.has(key) && !map.has(reverseKey)) {
-      map.set(key, {
-        target_id: row.target_id,
-        target_name: row.target_name,
-        source_id: row.source_id,
-        source_name: row.source_name,
-        similarity_score: row.similarity_score,
-        is_dirty_migration: false
-      });
-    }
-  });
-
-  return Array.from(map.values()).sort((a, b) => b.similarity_score - a.similarity_score);
-};
-
-const getCleanupHistory = async () => {
-  const { data, error } = await supabase
-    .from('audit_logs')
-    .select('*')
-    .in('action', ['FUSION', 'GROUP_ADD', 'GROUP_REMOVE', 'UNMERGE', 'IGNORE_MATCH', 'RESTORE_MATCH'])
-    .order('timestamp', { ascending: false })
-    .limit(100);
-    
-  if (error) throw error;
-  return data;
-};
-
-const getIgnoredMatches = async () => {
-  const { data, error } = await supabase
-    .from('ignored_material_matches')
-    .select(`
-      id,
-      target_id,
-      source_id,
-      created_at,
-      target:materials!ignored_material_matches_target_id_fkey(name, code),
-      source:materials!ignored_material_matches_source_id_fkey(name, code)
-    `)
-    .order('created_at', { ascending: false });
-    
-  if (error) throw error;
-  return data as any[];
-};
 
 const MaterialCleanupDashboard = () => {
   const queryClient = useQueryClient();
@@ -135,17 +30,12 @@ const MaterialCleanupDashboard = () => {
 
   const { data: suggestions, isLoading: isLoadingSuggestions, refetch: refetchSuggestions } = useQuery({
     queryKey: ['fusion_suggestions'],
-    queryFn: getUnifiedSuggestions,
+    queryFn: MaterialCleanupService.getUnifiedSuggestions,
   });
 
   const quickResolveMutation = useMutation({
     mutationFn: async ({ action, targetId, sourceId }: { action: 'merge' | 'group', targetId: string, sourceId: string }) => {
-      const { error } = await supabase.rpc('resolve_materials_unified', {
-        p_action: action,
-        p_target_material_id: targetId,
-        p_source_material_ids: [sourceId]
-      });
-      if (error) throw error;
+      await MaterialCleanupService.resolveMaterialsUnified(action, targetId, [sourceId]);
       return { action, sourceId };
     },
     onSuccess: (data) => {
@@ -160,7 +50,7 @@ const MaterialCleanupDashboard = () => {
       refetchSuggestions();
       refetchHistory();
     },
-    onError: (err: any) => {
+    onError: (err: Error) => {
       showError(`Error al resolver: ${err.message}`);
     }
   });
@@ -169,18 +59,8 @@ const MaterialCleanupDashboard = () => {
     queryKey: ['dashboard_all_active_materials', suggestions?.map(s => `${s.target_id}-${s.source_id}`).join(',')],
     queryFn: async () => {
       if (!suggestions || suggestions.length === 0) return [];
-      
-      const ids = Array.from(new Set(
-        suggestions.flatMap(s => [s.target_id, s.source_id])
-      ));
-      
-      const { data, error } = await supabase
-        .from('materials')
-        .select('*')
-        .in('id', ids);
-        
-      if (error) throw error;
-      return data as Material[];
+      const ids = Array.from(new Set(suggestions.flatMap(s => [s.target_id, s.source_id])));
+      return MaterialCleanupService.getMaterialsByIds(ids);
     },
     enabled: !!suggestions && suggestions.length > 0,
     placeholderData: keepPreviousData,
@@ -188,12 +68,12 @@ const MaterialCleanupDashboard = () => {
 
   const { data: history = [], isLoading: isLoadingHistory, refetch: refetchHistory } = useQuery({
     queryKey: ['cleanup_history'],
-    queryFn: getCleanupHistory,
+    queryFn: MaterialCleanupService.getCleanupHistory,
   });
 
   const { data: ignored = [], isLoading: isLoadingIgnored, refetch: refetchIgnored } = useQuery({
     queryKey: ['ignored_matches'],
-    queryFn: getIgnoredMatches,
+    queryFn: MaterialCleanupService.getIgnoredMatches,
   });
 
   const handleOpenFusion = (targetId: string, sourceId: string) => {
@@ -217,13 +97,8 @@ const MaterialCleanupDashboard = () => {
   const findMaterialData = (id: string) => materials.find(m => m.id === id);
 
   const undoMutation = useMutation({
-    mutationFn: async ({ action, targetId, recordId }: { action: string, targetId: string, recordId: string }) => {
-      const { error } = await supabase.rpc('resolve_materials_unified', {
-        p_action: 'unmerge',
-        p_target_material_id: targetId,
-        p_source_material_ids: [recordId],
-      });
-      if (error) throw error;
+    mutationFn: async ({ targetId, recordId }: { action: string, targetId: string, recordId: string }) => {
+      await MaterialCleanupService.resolveMaterialsUnified('unmerge', targetId, [recordId]);
     },
     onSuccess: () => {
       showSuccess("Acción deshecha correctamente. El material vuelve a estar activo.");
@@ -243,41 +118,7 @@ const MaterialCleanupDashboard = () => {
 
   const undoIgnoreMutation = useMutation({
     mutationFn: async ({ targetId, sourceId }: { targetId: string, sourceId: string }) => {
-      // 1. Fetch match to get description names
-      const { data: matches, error: fetchErr } = await supabase
-        .from('ignored_material_matches')
-        .select(`
-          id,
-          target:materials!ignored_material_matches_target_id_fkey(name),
-          source:materials!ignored_material_matches_source_id_fkey(name)
-        `)
-        .eq('target_id', targetId)
-        .eq('source_id', sourceId)
-        .limit(1);
-
-      if (fetchErr) throw fetchErr;
-      const match = matches?.[0] as any;
-
-      // 2. Delete the record
-      const { error } = await supabase
-        .from('ignored_material_matches')
-        .delete()
-        .eq('target_id', targetId)
-        .eq('source_id', sourceId);
-      if (error) throw error;
-
-      // 3. Write to audit_logs
-      const targetName = (Array.isArray(match?.target) ? match.target[0]?.name : match?.target?.name) || targetId;
-      const sourceName = (Array.isArray(match?.source) ? match.source[0]?.name : match?.source?.name) || sourceId;
-      await supabase.from('audit_logs').insert({
-        action: 'RESTORE_MATCH',
-        details: {
-          table: 'materials',
-          record_id: sourceId,
-          target_id: targetId,
-          description: `Coincidencia restaurada (deshacer ignorar): "${sourceName}" vuelve a estar disponible para comparar con "${targetName}"`
-        }
-      });
+      await MaterialCleanupService.undoIgnoreMatch(targetId, sourceId);
     },
     onSuccess: () => {
       showSuccess("Coincidencia restaurada correctamente.");
@@ -288,7 +129,7 @@ const MaterialCleanupDashboard = () => {
     onError: (err: Error) => showError(`Error al restaurar: ${err.message}`)
   });
 
-  const handleUndo = (action: string, details: any) => {
+  const handleUndo = (action: string, details: Record<string, string | undefined> | null | undefined) => {
     const recordId = details?.record_id;
     const targetId = details?.target_id || details?.parent_id;
     
@@ -312,29 +153,11 @@ const MaterialCleanupDashboard = () => {
 
   const ignoreMutation = useMutation({
     mutationFn: async ({ targetId, sourceId }: { targetId: string, sourceId: string }) => {
-      // 1. Insert ignored match record
-      const { error } = await supabase.from('ignored_material_matches').insert({
-        target_id: targetId,
-        source_id: sourceId
-      });
-      if (error) throw error;
-
-      // 2. Fetch names for audit description
       const targetMat = materials.find(m => m.id === targetId);
       const sourceMat = materials.find(m => m.id === sourceId);
       const targetName = targetMat?.name || targetId;
       const sourceName = sourceMat?.name || sourceId;
-
-      // 3. Write to audit logs
-      await supabase.from('audit_logs').insert({
-        action: 'IGNORE_MATCH',
-        details: {
-          table: 'materials',
-          record_id: sourceId,
-          target_id: targetId,
-          description: `Coincidencia ignorada: "${sourceName}" no se fusionará/agrupará con "${targetName}"`
-        }
-      });
+      await MaterialCleanupService.ignoreMatch(targetId, sourceId, targetName, sourceName);
     },
     onSuccess: () => {
       showSuccess("Coincidencia ignorada. No volverá a aparecer en las sugerencias.");
@@ -347,27 +170,9 @@ const MaterialCleanupDashboard = () => {
 
   const restoreMutation = useMutation({
     mutationFn: async (id: string) => {
-      // 1. Fetch match to get names
       const match = ignored.find(item => item.id === id);
       if (!match) throw new Error("Coincidencia ignorada no encontrada en la lista");
-
-      const targetName = match.target?.name || match.target_id;
-      const sourceName = match.source?.name || match.source_id;
-
-      // 2. Delete ignored record
-      const { error } = await supabase.from('ignored_material_matches').delete().eq('id', id);
-      if (error) throw error;
-
-      // 3. Write to audit logs
-      await supabase.from('audit_logs').insert({
-        action: 'RESTORE_MATCH',
-        details: {
-          table: 'materials',
-          record_id: match.source_id,
-          target_id: match.target_id,
-          description: `Coincidencia restaurada: "${sourceName}" vuelve a estar disponible para comparar con "${targetName}"`
-        }
-      });
+      await MaterialCleanupService.restoreIgnoredMatchById(match);
     },
     onSuccess: () => {
       showSuccess("Coincidencia restaurada con éxito.");
