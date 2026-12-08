@@ -1468,6 +1468,26 @@ const SupplierDetails = () => {
                   />
                 </div>
 
+                {/* Estado del Proveedor */}
+                <div className="col-span-1 md:col-span-2 flex items-center justify-between p-4 bg-slate-50/70 rounded-2xl border border-slate-100">
+                  <div className="space-y-0.5 pr-4">
+                    <p className="font-bold text-sm text-procarni-dark">
+                      Estado del Proveedor: {isActive ? 'Activo' : 'Inactivo'}
+                    </p>
+                    <p className="text-[11px] text-gray-500">
+                      {isActive
+                        ? 'El proveedor está habilitado para cotizaciones y órdenes. Desactívalo si no se puede eliminar.'
+                        : 'El proveedor está inactivo. Al guardar, se archivarán sus SCs y OCs activas.'}
+                    </p>
+                  </div>
+                  <Switch
+                    checked={isActive}
+                    onCheckedChange={setIsActive}
+                    aria-label="Estado activo del proveedor"
+                    className="data-[state=checked]:bg-procarni-secondary shrink-0"
+                  />
+                </div>
+
               </div>
             </section>
 
