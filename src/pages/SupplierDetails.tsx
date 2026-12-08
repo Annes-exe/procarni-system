@@ -58,6 +58,7 @@ const SupplierDetails = () => {
     creditDays,
     setCreditDays,
     isActive,
+    setIsActive,
     alertComment,
     setAlertComment,
     isSaving,
@@ -316,6 +317,8 @@ const SupplierDetails = () => {
             setCustomPaymentTerms={setCustomPaymentTerms}
             creditDays={creditDays}
             setCreditDays={setCreditDays}
+            isActive={isActive}
+            setIsActive={setIsActive}
             alertComment={alertComment}
             setAlertComment={setAlertComment}
           />
