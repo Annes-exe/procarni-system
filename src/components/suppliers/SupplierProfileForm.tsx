@@ -3,6 +3,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { Button } from '@/components/ui/button';
+import { Switch } from '@/components/ui/switch';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import {
@@ -79,6 +80,8 @@ interface SupplierProfileFormProps {
   setCustomPaymentTerms: (val: string) => void;
   creditDays: number;
   setCreditDays: (val: number) => void;
+  isActive: boolean;
+  setIsActive: (val: boolean) => void;
   alertComment: string;
   setAlertComment: (val: string) => void;
 }
@@ -118,6 +121,8 @@ export const SupplierProfileForm: React.FC<SupplierProfileFormProps> = ({
   setCustomPaymentTerms,
   creditDays,
   setCreditDays,
+  isActive,
+  setIsActive,
   alertComment,
   setAlertComment,
 }) => {
@@ -458,6 +463,26 @@ export const SupplierProfileForm: React.FC<SupplierProfileFormProps> = ({
               value={alertComment}
               onChange={(e) => setAlertComment(e.target.value)}
               className="bg-amber-50/30 border-amber-200/60 rounded-xl min-h-[60px] text-xs focus:ring-amber-500/20 resize-none"
+            />
+          </div>
+
+          {/* Estado del Proveedor */}
+          <div className="col-span-1 md:col-span-2 flex items-center justify-between p-4 bg-slate-50/70 rounded-2xl border border-slate-100">
+            <div className="space-y-0.5 pr-4">
+              <p className="font-bold text-sm text-procarni-dark">
+                Estado del Proveedor: {isActive ? 'Activo' : 'Inactivo'}
+              </p>
+              <p className="text-[11px] text-gray-500">
+                {isActive
+                  ? 'El proveedor está habilitado para cotizaciones y órdenes. Desactívalo si no se puede eliminar.'
+                  : 'El proveedor está inactivo. Al guardar, se archivarán sus SCs y OCs activas.'}
+              </p>
+            </div>
+            <Switch
+              checked={isActive}
+              onCheckedChange={setIsActive}
+              aria-label="Estado activo del proveedor"
+              className="data-[state=checked]:bg-procarni-secondary shrink-0"
             />
           </div>
         </div>
