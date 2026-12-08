@@ -12,19 +12,24 @@ ALTER TABLE public.locations ENABLE ROW LEVEL SECURITY;
 
 CREATE POLICY "locations_select_policy"
     ON public.locations FOR SELECT
-    USING (auth.role() = 'authenticated');
+    TO authenticated
+    USING (true);
 
 CREATE POLICY "locations_insert_policy"
     ON public.locations FOR INSERT
-    WITH CHECK (auth.role() = 'authenticated');
+    TO authenticated
+    WITH CHECK (true);
 
 CREATE POLICY "locations_update_policy"
     ON public.locations FOR UPDATE
-    USING (auth.role() = 'authenticated');
+    TO authenticated
+    USING (true)
+    WITH CHECK (true);
 
 CREATE POLICY "locations_delete_policy"
     ON public.locations FOR DELETE
-    USING (auth.role() = 'authenticated');
+    TO authenticated
+    USING (true);
 
 -- Insert initial data
 INSERT INTO public.locations (state, city) VALUES

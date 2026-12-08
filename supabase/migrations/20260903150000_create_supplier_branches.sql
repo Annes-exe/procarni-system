@@ -28,19 +28,24 @@ ALTER TABLE public.supplier_branches ENABLE ROW LEVEL SECURITY;
 -- Políticas de seguridad para usuarios autenticados
 CREATE POLICY "supplier_branches_select_policy"
     ON public.supplier_branches FOR SELECT
-    USING (auth.role() = 'authenticated');
+    TO authenticated
+    USING (true);
 
 CREATE POLICY "supplier_branches_insert_policy"
     ON public.supplier_branches FOR INSERT
-    WITH CHECK (auth.role() = 'authenticated');
+    TO authenticated
+    WITH CHECK (true);
 
 CREATE POLICY "supplier_branches_update_policy"
     ON public.supplier_branches FOR UPDATE
-    USING (auth.role() = 'authenticated');
+    TO authenticated
+    USING (true)
+    WITH CHECK (true);
 
 CREATE POLICY "supplier_branches_delete_policy"
     ON public.supplier_branches FOR DELETE
-    USING (auth.role() = 'authenticated');
+    TO authenticated
+    USING (true);
 
 -- Trigger para actualizar updated_at automáticamente
 CREATE OR REPLACE FUNCTION update_supplier_branches_updated_at()

@@ -13,7 +13,9 @@ CREATE TABLE public.ignored_material_matches (
 ALTER TABLE public.ignored_material_matches ENABLE ROW LEVEL SECURITY;
 CREATE POLICY "Enable all for authenticated users on ignored_material_matches" 
 ON public.ignored_material_matches FOR ALL 
-USING (auth.role() = 'authenticated');
+TO authenticated
+USING (true)
+WITH CHECK (true);
 
 -- 3. Modificar la vista existente para excluir los registros ignorados
 CREATE OR REPLACE VIEW public.vw_material_fusion_suggestions AS

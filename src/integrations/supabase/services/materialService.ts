@@ -486,6 +486,90 @@ const MaterialService = {
     }
     return data || [];
   },
+
+  getChildCounts: async (): Promise<Record<string, number>> => {
+    const { data, error } = await supabase
+      .from('materials')
+      .select('base_material_id')
+      .not('base_material_id', 'is', null)
+      .limit(10000);
+    if (error) throw error;
+    const countMap: Record<string, number> = {};
+    (data || []).forEach((r) => {
+      if (r.base_material_id) {
+        countMap[r.base_material_id] = (countMap[r.base_material_id] || 0) + 1;
+      }
+    });
+    return countMap;
+  },
+
+  getActiveParentsByIds: async (parentIds: string[]): Promise<Material[]> => {
+    if (parentIds.length === 0) return [];
+    const { data, error } = await supabase
+      .from('materials')
+      .select('*')
+      .in('id', parentIds)
+      .eq('status', 'active')
+      .order('name', { ascending: true });
+    if (error) throw error;
+    return data || [];
+  },
+
+  searchActiveMaterialsByTerm: async (term: string, limit = 10): Promise<Material[]> => {
+    const { data, error } = await supabase
+      .from('materials')
+      .select('*')
+      .eq('status', 'active')
+      .or(`name.ilike.%${term}%,code.ilike.%${term}%`)
+      .order('name', { ascending: true })
+      .limit(limit);
+    if (error) throw error;
+    return data || [];
+  },
+
+  getChildrenByParentId: async (parentId: string): Promise<Material[]> => {
+    const { data, error } = await supabase
+      .from('materials')
+      .select('*')
+      .eq('base_material_id', parentId)
+      .in('status', ['active', 'archived'])
+      .order('name', { ascending: true });
+    if (error) throw error;
+    return data || [];
+  },
+
+  getById: async (id: string): Promise<Material | null> => {
+    const { data, error } = await supabase
+      .from('materials')
+      .select('*')
+      .eq('id', id)
+      .single();
+    if (error) throw error;
+    return data || null;
+  },
+
+  searchAvailableForGroup: async (parentId: string, term: string): Promise<Material[]> => {
+    const { data, error } = await supabase
+      .from('materials')
+      .select('*')
+      .eq('status', 'active')
+      .neq('id', parentId)
+      .neq('is_master', true)
+      .or(`name.ilike.%${term}%,code.ilike.%${term}%`)
+      .limit(10);
+    if (error) throw error;
+    return (data || []).filter((m) => m.base_material_id !== parentId);
+  },
+
+  getNameById: async (id: string): Promise<string | null> => {
+    const { data, error } = await supabase
+      .from('materials')
+      .select('name')
+      .eq('id', id)
+      .single();
+    if (error) return null;
+    return data?.name || null;
+  },
 };
 
 export const {

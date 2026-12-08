@@ -4,7 +4,7 @@ import { showError, showLoading, dismissToast, showSuccess } from '@/utils/toast
 import { useSession } from '@/components/SessionContextProvider';
 import PDFDownloadButton from './PDFDownloadButton'; // Importar el botón de descarga
 import { calculateTotals } from '@/utils/calculations'; // Import calculateTotals
-import { supabase } from '@/integrations/supabase/client';
+import PurchaseOrderService from '@/integrations/supabase/services/purchaseOrderService';
 import { ExternalLink, FileText } from 'lucide-react';
 
 interface PurchaseOrderHeader {
@@ -60,53 +60,14 @@ const PurchaseOrderDraftPreview: React.FC<PurchaseOrderDraftPreviewProps> = ({ o
     let currentOrderId = tempOrderId;
 
     try {
-      // 1. Create the temporary purchase order to get an ID
-      if (!currentOrderId) {
-        const { data: newOrder, error: createError } = await supabase
-          .from('purchase_orders')
-          .insert({
-            supplier_id: orderData.supplier_id,
-            company_id: orderData.company_id,
-            currency: orderData.currency,
-            exchange_rate: orderData.exchange_rate,
-            status: 'Draft',
-            created_by: orderData.created_by,
-            user_id: orderData.user_id,
-            // New fields
-            delivery_date: orderData.delivery_date,
-            payment_terms: orderData.payment_terms,
-            custom_payment_terms: orderData.custom_payment_terms,
-            credit_days: orderData.credit_days,
-            observations: orderData.observations,
-          })
-          .select('id')
-          .single();
-
-        if (createError || !newOrder) {
-          console.error('[PurchaseOrderDraftPreview] Error creating temporary order:', createError);
-          throw new Error('Error al crear la orden temporal para la previsualización.');
-        }
-        currentOrderId = newOrder.id;
+      // 1 & 2. Create temporary order (if needed) and sync items via service layer
+      currentOrderId = await PurchaseOrderService.syncDraftPreviewOrder(
+        orderData,
+        itemsData,
+        currentOrderId
+      );
+      if (!tempOrderId) {
         setTempOrderId(currentOrderId);
-      }
-
-      // 2. Insert items for the temporary order (or re-insert if already exists, ensuring clean state)
-      // First, delete existing items associated with the temporary ID
-      await supabase.from('purchase_order_items').delete().eq('order_id', currentOrderId);
-
-      if (itemsData.length > 0) {
-        const itemsWithOrderId = itemsData.map(item => ({
-          ...item,
-          order_id: currentOrderId,
-        }));
-        const { error: itemsError } = await supabase
-          .from('purchase_order_items')
-          .insert(itemsWithOrderId);
-
-        if (itemsError) {
-          console.error('[PurchaseOrderDraftPreview] Error inserting temporary order items:', itemsError);
-          throw new Error('Error al insertar ítems temporales para la previsualización.');
-        }
       }
 
       // 3. Invoke the edge function with the temporary order ID
@@ -162,22 +123,8 @@ const PurchaseOrderDraftPreview: React.FC<PurchaseOrderDraftPreviewProps> = ({ o
   const cleanupTemporaryOrder = async (id: string) => {
     if (!session || !orderData.user_id) return;
     try {
-      // Only delete if it's still a Draft and belongs to the user
-      const { data: orderToDelete, error: fetchCleanupError } = await supabase
-        .from('purchase_orders')
-        .select('id')
-        .eq('id', id)
-        .eq('user_id', orderData.user_id)
-        .eq('status', 'Draft')
-        .single();
-
-      if (fetchCleanupError && fetchCleanupError.code !== 'PGRST116') {
-        console.error('[PurchaseOrderDraftPreview] Error fetching order for cleanup:', fetchCleanupError);
-      } else if (orderToDelete) {
-        await supabase.from('purchase_order_items').delete().eq('order_id', orderToDelete.id);
-        await supabase.from('purchase_orders').delete().eq('id', orderToDelete.id);
-        console.log('[PurchaseOrderDraftPreview] Temporary order and items cleaned up.');
-      }
+      await PurchaseOrderService.cleanupDraftPreviewOrder(id, orderData.user_id);
+      console.log('[PurchaseOrderDraftPreview] Temporary order and items cleaned up.');
     } catch (cleanupError) {
       console.error('[PurchaseOrderDraftPreview] Error during cleanup of temporary order:', cleanupError);
     }
