@@ -87,7 +87,7 @@ export const exchangeRateService = {
   /**
    * Obtiene el histórico de tasas más recientes.
    */
-  async getHistory(currency: 'USD' | 'EUR', limit = 30): Promise<ExchangeRate[]> {
+  async getHistory(currency: 'USD' | 'EUR', limit = 365): Promise<ExchangeRate[]> {
     try {
       const { data, error } = await supabase
         .from('exchange_rates')

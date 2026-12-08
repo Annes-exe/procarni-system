@@ -5,7 +5,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
 import { Loader2, RefreshCw, Info, History, Calendar } from 'lucide-react';
-import { showError, showSuccess, showWarning } from '@/utils/toast';
+import { showSuccess, showWarning } from '@/utils/toast';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
@@ -75,9 +75,10 @@ const ExchangeRateInput: React.FC<ExchangeRateInputProps> = ({
       }
     } catch (e: unknown) {
       console.error('[ExchangeRateInput] Error fetching daily rate:', e);
-      const errorMessage = e instanceof Error ? e.message : 'Error desconocido';
-      showError(`Error al cargar la tasa del día: ${errorMessage}`);
+      showWarning('No se encontró la tasa del día en el servidor ni en la API. Por favor, ingrésala de manera manual.');
       setDailyRate(undefined);
+      setRateSource('custom');
+      onExchangeRateChangeRef.current(undefined);
       return undefined;
     } finally {
       setIsLoadingRate(false);
@@ -88,8 +89,8 @@ const ExchangeRateInput: React.FC<ExchangeRateInputProps> = ({
     setIsLoadingHistory(true);
     try {
       const historyList = await (baseCurrency === 'EUR' ? currencyService.getEurHistory() : currencyService.getUsdHistory());
-      // Take the most recent 15 days (the list is already reversed/most recent first)
-      setHistory(historyList.slice(0, 15));
+      // Take the most recent rates from the database/API history
+      setHistory(historyList);
     } catch (e) {
       console.error('[ExchangeRateInput] Error fetching history:', e);
     } finally {
@@ -104,10 +105,15 @@ const ExchangeRateInput: React.FC<ExchangeRateInputProps> = ({
   const isFirstRender = React.useRef(true);
   const lastProcessedKey = React.useRef<string>('');
   const exchangeRateRef = React.useRef(exchangeRate);
+  const onExchangeRateChangeRef = React.useRef(onExchangeRateChange);
 
   useEffect(() => {
     exchangeRateRef.current = exchangeRate;
   }, [exchangeRate]);
+
+  useEffect(() => {
+    onExchangeRateChangeRef.current = onExchangeRateChange;
+  }, [onExchangeRateChange]);
 
   // Effect to manage rate fetching and default selection when currency or emission date changes
   useEffect(() => {
@@ -133,7 +139,7 @@ const ExchangeRateInput: React.FC<ExchangeRateInputProps> = ({
           if (disableAutoFetch) {
             // First render with auto-fetch disabled: resolve historical rate but preserve the prop value
             const historyList = await (baseCurrency === 'EUR' ? currencyService.getEurHistory() : currencyService.getUsdHistory());
-            setHistory(historyList.slice(0, 15));
+            setHistory(historyList);
 
             let resolvedRate: number | undefined;
             if (isTodayOrFuture) {
@@ -165,10 +171,20 @@ const ExchangeRateInput: React.FC<ExchangeRateInputProps> = ({
             onExchangeRateChange(rate);
           }
         } else {
-          const historyList = await (baseCurrency === 'EUR' ? currencyService.getEurHistory() : currencyService.getUsdHistory());
-          setHistory(historyList.slice(0, 15));
+          let historyList = await (baseCurrency === 'EUR' ? currencyService.getEurHistory() : currencyService.getUsdHistory());
+          let matched = findRateForDate(resolvedIssueDate, historyList);
 
-          const matched = findRateForDate(resolvedIssueDate, historyList);
+          // Si no se encontró en la tabla local, consultar la API externa como respaldo
+          if (!matched) {
+            const apiHistory = await currencyService.fetchHistoryFromApi(baseCurrency);
+            if (apiHistory.length > 0) {
+              historyList = apiHistory;
+              matched = findRateForDate(resolvedIssueDate, historyList);
+            }
+          }
+
+          setHistory(historyList);
+
           if (matched) {
             const rate = matched.promedio || matched.valor;
             setDailyRate(rate);
@@ -179,7 +195,8 @@ const ExchangeRateInput: React.FC<ExchangeRateInputProps> = ({
             const formattedMatchedDate = format(matchedDate, "dd/MM/yyyy");
             showSuccess(`Tasa oficial seleccionada para el ${format(resolvedIssueDate, "dd/MM/yyyy")}: ${rate.toFixed(2)} VES/${baseCurrency} (Tasa del ${formattedMatchedDate})`);
           } else {
-            showWarning(`No se encontró tasa histórica para el ${format(resolvedIssueDate, "dd/MM/yyyy")}. Ingrese una tasa personalizada.`);
+            showWarning(`No se encontró la tasa para el ${format(resolvedIssueDate, "dd/MM/yyyy")} en el servidor ni en la API. Por favor, ingrésala de manera manual.`);
+            setDailyRate(undefined);
             setRateSource('custom');
             onExchangeRateChange(undefined);
           }
@@ -203,8 +220,16 @@ const ExchangeRateInput: React.FC<ExchangeRateInputProps> = ({
 
   const handleRateSourceChange = (source: 'custom' | 'daily') => {
     setRateSource(source);
-    if (source === 'daily' && dailyRate !== undefined) {
-      onExchangeRateChange(dailyRate);
+    if (source === 'daily') {
+      if (dailyRate !== undefined) {
+        onExchangeRateChange(dailyRate);
+      } else {
+        fetchDailyRate().then((rate) => {
+          if (rate) {
+            onExchangeRateChange(rate);
+          }
+        });
+      }
     } else if (source === 'custom') {
       // When switching to custom, clear the rate if it was the daily rate, 
       // allowing the user to input a new one.

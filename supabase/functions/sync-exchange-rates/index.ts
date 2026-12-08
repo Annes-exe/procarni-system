@@ -90,10 +90,10 @@ serve(async (req) => {
       }
     }
 
-    // Procesar Histórico USD (últimos 30 días)
+    // Procesar Histórico USD (hasta los últimos 365 días)
     if (usdHistRes.status === 'fulfilled' && Array.isArray(usdHistRes.value)) {
       const history = usdHistRes.value as ExternalHistoryItem[];
-      for (const item of history.slice(-30)) {
+      for (const item of history.slice(-365)) {
         const rateVal = item.promedio || item.valor;
         const rateDate = item.fecha ? item.fecha.substring(0, 10) : null;
         if (rateDate && rateVal && rateVal > 0) {
@@ -109,10 +109,10 @@ serve(async (req) => {
       }
     }
 
-    // Procesar Histórico EUR (últimos 30 días)
+    // Procesar Histórico EUR (hasta los últimos 365 días)
     if (eurHistRes.status === 'fulfilled' && Array.isArray(eurHistRes.value)) {
       const history = eurHistRes.value as ExternalHistoryItem[];
-      for (const item of history.slice(-30)) {
+      for (const item of history.slice(-365)) {
         const rateVal = item.promedio || item.valor;
         const rateDate = item.fecha ? item.fecha.substring(0, 10) : null;
         if (rateDate && rateVal && rateVal > 0) {

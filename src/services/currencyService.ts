@@ -107,213 +107,184 @@ const memoryCache: {
   eurHistory?: CacheEntry<HistoryRate[]>;
 } = {};
 
+const mapDbRateToCurrencyRate = (dbRate: {
+  rate: number;
+  effective_date?: string | null;
+  rate_date: string;
+}, currency: 'USD' | 'EUR'): CurrencyRate => ({
+  moneda: currency,
+  nombre: 'Oficial',
+  valor: Number(dbRate.rate),
+  promedio: Number(dbRate.rate),
+  fechaActualizacion: dbRate.effective_date || dbRate.rate_date,
+});
+
+const fetchRateFromExternalApi = async (currency: 'USD' | 'EUR'): Promise<CurrencyRate> => {
+  const endpoint = currency === 'EUR' ? 'euros/oficial' : 'dolares/oficial';
+  const response = await fetch(`${BASE_URL}/${endpoint}`);
+  if (!response.ok) {
+    throw new Error(`No se pudo obtener la tasa ${currency} desde la API`);
+  }
+  const data: CurrencyRate = await response.json();
+  const rateVal = data?.promedio || data?.valor;
+  if (!rateVal || rateVal <= 0) {
+    throw new Error(`Tasa ${currency} inválida recibida de la API`);
+  }
+  return data;
+};
+
+const fetchHistoryFromExternalApi = async (currency: 'USD' | 'EUR'): Promise<HistoryRate[]> => {
+  const endpoint = currency === 'EUR' ? 'historicos/euros/oficial' : 'historicos/dolares/oficial';
+  const response = await fetch(`${BASE_URL}/${endpoint}`);
+  if (!response.ok) {
+    throw new Error(`No se pudo obtener el histórico ${currency} desde la API`);
+  }
+  const data: HistoryRate[] = await response.json();
+  return Array.isArray(data) ? data.reverse() : [];
+};
+
+const getRateForCurrency = async (currency: 'USD' | 'EUR'): Promise<CurrencyRate> => {
+  const now = Date.now();
+  const cacheKey = currency === 'EUR' ? 'eurRate' : 'usdRate';
+  const cached = memoryCache[cacheKey];
+
+  if (cached && (now - cached.timestamp < CACHE_TTL_MS)) {
+    return cached.data;
+  }
+
+  const todayStr = toLocalDateString(new Date());
+
+  // 1. Consultar primero la tabla exchange_rates para la fecha de hoy
+  const todayDbRate = await exchangeRateService.getRateByDate(todayStr, currency);
+  if (todayDbRate) {
+    const rateObj = mapDbRateToCurrencyRate(todayDbRate, currency);
+    memoryCache[cacheKey] = { data: rateObj, timestamp: now };
+    return rateObj;
+  }
+
+  // 2. Si la tasa de hoy no está en la tabla, intentar sincronizar en el servidor (Edge Function)
+  const synced = await exchangeRateService.triggerServerSync();
+  if (synced) {
+    const syncedTodayRate = await exchangeRateService.getRateByDate(todayStr, currency);
+    if (syncedTodayRate) {
+      const rateObj = mapDbRateToCurrencyRate(syncedTodayRate, currency);
+      memoryCache[cacheKey] = { data: rateObj, timestamp: now };
+      return rateObj;
+    }
+
+    // En fines de semana o feriados, el servidor guarda la última tasa hábil publicada
+    const syncedLatestRate = await exchangeRateService.getLatestRate(currency);
+    if (syncedLatestRate) {
+      const rateObj = mapDbRateToCurrencyRate(syncedLatestRate, currency);
+      memoryCache[cacheKey] = { data: rateObj, timestamp: now };
+      return rateObj;
+    }
+  }
+
+  // 3. Consultar directamente a la API externa si la Edge Function no la obtuvo
+  try {
+    const apiData = await fetchRateFromExternalApi(currency);
+    const rateDate = apiData.fechaActualizacion ? apiData.fechaActualizacion.substring(0, 10) : todayStr;
+    const rateVal = apiData.promedio || apiData.valor;
+
+    // Intentar guardar en BD en segundo plano si el usuario está autenticado
+    exchangeRateService.upsertRate({
+      rate_date: rateDate,
+      currency,
+      rate: rateVal,
+      source: 'BCV',
+      effective_date: apiData.fechaActualizacion
+    }).catch(() => {});
+
+    memoryCache[cacheKey] = { data: apiData, timestamp: now };
+    return apiData;
+  } catch (apiError) {
+    console.error(`[currencyService] No se encontró tasa ${currency} en tabla ni en API:`, apiError);
+    throw new Error(`No se encontró la tasa ${currency} del día en el servidor ni en la API.`);
+  }
+};
+
+const getHistoryForCurrency = async (currency: 'USD' | 'EUR', limit = 365): Promise<HistoryRate[]> => {
+  const now = Date.now();
+  const cacheKey = currency === 'EUR' ? 'eurHistory' : 'usdHistory';
+  const cached = memoryCache[cacheKey];
+
+  if (cached && (now - cached.timestamp < CACHE_TTL_MS)) {
+    return cached.data.slice(0, limit);
+  }
+
+  // 1. Consultar histórico centralizado en Supabase
+  const dbHistory = await exchangeRateService.getHistory(currency, limit);
+  if (dbHistory.length > 0) {
+    const historyList: HistoryRate[] = dbHistory.map(item => ({
+      fecha: item.effective_date || item.rate_date,
+      valor: Number(item.rate),
+      promedio: Number(item.rate)
+    }));
+    memoryCache[cacheKey] = { data: historyList, timestamp: now };
+    return historyList;
+  }
+
+  // 2. Si la base de datos está vacía, sincronizar desde el servidor
+  const synced = await exchangeRateService.triggerServerSync();
+  if (synced) {
+    const syncedHistory = await exchangeRateService.getHistory(currency, limit);
+    if (syncedHistory.length > 0) {
+      const historyList: HistoryRate[] = syncedHistory.map(item => ({
+        fecha: item.effective_date || item.rate_date,
+        valor: Number(item.rate),
+        promedio: Number(item.rate)
+      }));
+      memoryCache[cacheKey] = { data: historyList, timestamp: now };
+      return historyList;
+    }
+  }
+
+  // 3. Fallback directo a la API externa
+  try {
+    const apiHistory = await fetchHistoryFromExternalApi(currency);
+    memoryCache[cacheKey] = { data: apiHistory, timestamp: now };
+    return apiHistory.slice(0, limit);
+  } catch (apiError) {
+    console.error(`[currencyService] History API fetch failed for ${currency}:`, apiError);
+    return [];
+  }
+};
+
 export const currencyService = {
   /**
-   * Obtiene la tasa oficial USD (BCV), leyendo de Supabase con caché en memoria.
+   * Obtiene la tasa oficial USD (BCV): primero tabla exchange_rates, luego API.
    */
-  async getUsdRate(): Promise<CurrencyRate> {
-    const now = Date.now();
-    if (memoryCache.usdRate && (now - memoryCache.usdRate.timestamp < CACHE_TTL_MS)) {
-      return memoryCache.usdRate.data;
-    }
-
-    // 1. Consultar en base de datos la tasa más reciente registrada
-    const latestDbRate = await exchangeRateService.getLatestRate('USD');
-    if (latestDbRate) {
-      const rateObj: CurrencyRate = {
-        moneda: 'USD',
-        nombre: 'Oficial',
-        valor: Number(latestDbRate.rate),
-        promedio: Number(latestDbRate.rate),
-        fechaActualizacion: latestDbRate.effective_date || latestDbRate.rate_date
-      };
-      memoryCache.usdRate = { data: rateObj, timestamp: now };
-      return rateObj;
-    }
-
-    // 2. Si la base de datos no tiene tasas (ej. primer despliegue), disparar Edge Function del servidor
-    console.warn('[currencyService] No USD rate found in DB, attempting server sync...');
-    const synced = await exchangeRateService.triggerServerSync();
-    if (synced) {
-      const syncedRate = await exchangeRateService.getLatestRate('USD');
-      if (syncedRate) {
-        const rateObj: CurrencyRate = {
-          moneda: 'USD',
-          nombre: 'Oficial',
-          valor: Number(syncedRate.rate),
-          promedio: Number(syncedRate.rate),
-          fechaActualizacion: syncedRate.effective_date || syncedRate.rate_date
-        };
-        memoryCache.usdRate = { data: rateObj, timestamp: now };
-        return rateObj;
-      }
-    }
-
-    // 3. Fallback de emergencia a la API externa en memoria (sin escrituras en BD desde el cliente)
-    try {
-      const response = await fetch(`${BASE_URL}/dolares/oficial`);
-      if (!response.ok) throw new Error('Failed to fetch USD rate from API');
-      const data: CurrencyRate = await response.json();
-      memoryCache.usdRate = { data, timestamp: now };
-      return data;
-    } catch (apiError) {
-      console.error('[currencyService] Critical: Failed to retrieve USD rate from DB and API:', apiError);
-      throw apiError;
-    }
-  },
+  getUsdRate: () => getRateForCurrency('USD'),
 
   /**
-   * Obtiene la tasa oficial EUR (BCV), leyendo de Supabase con caché en memoria.
+   * Obtiene la tasa oficial EUR (BCV): primero tabla exchange_rates, luego API.
    */
-  async getEurRate(): Promise<CurrencyRate> {
-    const now = Date.now();
-    if (memoryCache.eurRate && (now - memoryCache.eurRate.timestamp < CACHE_TTL_MS)) {
-      return memoryCache.eurRate.data;
-    }
-
-    // 1. Consultar en base de datos la tasa más reciente registrada
-    const latestDbRate = await exchangeRateService.getLatestRate('EUR');
-    if (latestDbRate) {
-      const rateObj: CurrencyRate = {
-        moneda: 'EUR',
-        nombre: 'Oficial',
-        valor: Number(latestDbRate.rate),
-        promedio: Number(latestDbRate.rate),
-        fechaActualizacion: latestDbRate.effective_date || latestDbRate.rate_date
-      };
-      memoryCache.eurRate = { data: rateObj, timestamp: now };
-      return rateObj;
-    }
-
-    // 2. Si la base de datos no tiene tasas, disparar Edge Function del servidor
-    console.warn('[currencyService] No EUR rate found in DB, attempting server sync...');
-    const synced = await exchangeRateService.triggerServerSync();
-    if (synced) {
-      const syncedRate = await exchangeRateService.getLatestRate('EUR');
-      if (syncedRate) {
-        const rateObj: CurrencyRate = {
-          moneda: 'EUR',
-          nombre: 'Oficial',
-          valor: Number(syncedRate.rate),
-          promedio: Number(syncedRate.rate),
-          fechaActualizacion: syncedRate.effective_date || syncedRate.rate_date
-        };
-        memoryCache.eurRate = { data: rateObj, timestamp: now };
-        return rateObj;
-      }
-    }
-
-    // 3. Fallback de emergencia a la API externa en memoria (sin escrituras en BD desde el cliente)
-    try {
-      const response = await fetch(`${BASE_URL}/euros/oficial`);
-      if (!response.ok) throw new Error('Failed to fetch EUR rate from API');
-      const data: CurrencyRate = await response.json();
-      memoryCache.eurRate = { data, timestamp: now };
-      return data;
-    } catch (apiError) {
-      console.error('[currencyService] Critical: Failed to retrieve EUR rate from DB and API:', apiError);
-      throw apiError;
-    }
-  },
+  getEurRate: () => getRateForCurrency('EUR'),
 
   /**
-   * Obtiene el histórico de tasas USD de los últimos 30 días directamente de Supabase.
+   * Obtiene el histórico de tasas USD almacenadas en Supabase (hasta 365 días por defecto).
    */
-  async getUsdHistory(): Promise<HistoryRate[]> {
-    const now = Date.now();
-    if (memoryCache.usdHistory && (now - memoryCache.usdHistory.timestamp < CACHE_TTL_MS)) {
-      return memoryCache.usdHistory.data;
-    }
-
-    // 1. Consultar histórico centralizado en Supabase
-    const dbHistory = await exchangeRateService.getHistory('USD', 30);
-    if (dbHistory.length > 0) {
-      const historyList: HistoryRate[] = dbHistory.map(item => ({
-        fecha: item.effective_date || item.rate_date,
-        valor: Number(item.rate),
-        promedio: Number(item.rate)
-      }));
-      memoryCache.usdHistory = { data: historyList, timestamp: now };
-      return historyList;
-    }
-
-    // 2. Si la base de datos está vacía, sincronizar desde el servidor
-    console.warn('[currencyService] No USD history in DB, attempting server sync...');
-    const synced = await exchangeRateService.triggerServerSync();
-    if (synced) {
-      const syncedHistory = await exchangeRateService.getHistory('USD', 30);
-      if (syncedHistory.length > 0) {
-        const historyList: HistoryRate[] = syncedHistory.map(item => ({
-          fecha: item.effective_date || item.rate_date,
-          valor: Number(item.rate),
-          promedio: Number(item.rate)
-        }));
-        memoryCache.usdHistory = { data: historyList, timestamp: now };
-        return historyList;
-      }
-    }
-
-    // 3. Fallback en memoria solo si no hay datos en BD
-    try {
-      const response = await fetch(`${BASE_URL}/historicos/dolares/oficial`);
-      if (!response.ok) throw new Error('Failed to fetch USD history');
-      const data: HistoryRate[] = await response.json();
-      const reversed = data.reverse();
-      memoryCache.usdHistory = { data: reversed, timestamp: now };
-      return reversed;
-    } catch (apiError) {
-      console.error('[currencyService] History API fetch failed:', apiError);
-      return [];
-    }
-  },
+  getUsdHistory: (limit = 365) => getHistoryForCurrency('USD', limit),
 
   /**
-   * Obtiene el histórico de tasas EUR de los últimos 30 días directamente de Supabase.
+   * Obtiene el histórico de tasas EUR almacenadas en Supabase (hasta 365 días por defecto).
    */
-  async getEurHistory(): Promise<HistoryRate[]> {
-    const now = Date.now();
-    if (memoryCache.eurHistory && (now - memoryCache.eurHistory.timestamp < CACHE_TTL_MS)) {
-      return memoryCache.eurHistory.data;
-    }
+  getEurHistory: (limit = 365) => getHistoryForCurrency('EUR', limit),
 
-    // 1. Consultar histórico centralizado en Supabase
-    const dbHistory = await exchangeRateService.getHistory('EUR', 30);
-    if (dbHistory.length > 0) {
-      const historyList: HistoryRate[] = dbHistory.map(item => ({
-        fecha: item.effective_date || item.rate_date,
-        valor: Number(item.rate),
-        promedio: Number(item.rate)
-      }));
-      memoryCache.eurHistory = { data: historyList, timestamp: now };
-      return historyList;
-    }
-
-    // 2. Si la base de datos está vacía, sincronizar desde el servidor
-    console.warn('[currencyService] No EUR history in DB, attempting server sync...');
-    const synced = await exchangeRateService.triggerServerSync();
-    if (synced) {
-      const syncedHistory = await exchangeRateService.getHistory('EUR', 30);
-      if (syncedHistory.length > 0) {
-        const historyList: HistoryRate[] = syncedHistory.map(item => ({
-          fecha: item.effective_date || item.rate_date,
-          valor: Number(item.rate),
-          promedio: Number(item.rate)
-        }));
-        memoryCache.eurHistory = { data: historyList, timestamp: now };
-        return historyList;
-      }
-    }
-
-    // 3. Fallback en memoria solo si no hay datos en BD
+  /**
+   * Consulta directamente la API externa de histórico cuando la fecha no está en la tabla.
+   */
+  async fetchHistoryFromApi(currency: 'USD' | 'EUR'): Promise<HistoryRate[]> {
     try {
-      const response = await fetch(`${BASE_URL}/historicos/euros/oficial`);
-      if (!response.ok) throw new Error('Failed to fetch EUR history');
-      const data: HistoryRate[] = await response.json();
-      const reversed = data.reverse();
-      memoryCache.eurHistory = { data: reversed, timestamp: now };
-      return reversed;
-    } catch (apiError) {
-      console.error('[currencyService] EUR History API fetch failed:', apiError);
+      const apiHistory = await fetchHistoryFromExternalApi(currency);
+      const cacheKey = currency === 'EUR' ? 'eurHistory' : 'usdHistory';
+      if (apiHistory.length > 0) {
+        memoryCache[cacheKey] = { data: apiHistory, timestamp: Date.now() };
+      }
+      return apiHistory;
+    } catch (error) {
+      console.error(`[currencyService] Error fetching ${currency} history from API:`, error);
       return [];
     }
   },
