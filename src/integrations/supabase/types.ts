@@ -80,6 +80,7 @@ export type UnitOfMeasure = {
   id: string;
   name: string;
   category: 'Base' | 'Volumen'; // ADDED
+  is_active?: boolean;
   user_id: string | null;
   created_at: string | null;
 };

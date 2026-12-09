@@ -183,7 +183,7 @@ const PurchaseOrderItemsTable: React.FC<PurchaseOrderItemsTableProps> = ({
     specification?: string;
   }) => {
     refetchAssociated();
-    const validUnits = filterUnitsForCategory(material.category || undefined, units);
+    const validUnits = filterUnitsForCategory(material.category || undefined, units, material.name);
     const matchedUnit = validUnits.find((u) => u.id === material.unit_id || u.name === material.unit) || validUnits[0] || units[0];
 
     const formattedItem: PurchaseOrderItemForm = {
@@ -300,7 +300,7 @@ const PurchaseOrderItemsTable: React.FC<PurchaseOrderItemsTableProps> = ({
     is_exempt?: boolean | null;
     specification?: string;
   }) => {
-    const validUnits = filterUnitsForCategory(mat.category || undefined, units);
+    const validUnits = filterUnitsForCategory(mat.category || undefined, units, mat.name);
     const defaultUnit = validUnits.find((u) => u.name === mat.unit || u.id === mat.unit_id) || validUnits[0] || units[0];
 
     const newItem: PurchaseOrderItemForm = {
@@ -533,7 +533,7 @@ const PurchaseOrderItemsTable: React.FC<PurchaseOrderItemsTableProps> = ({
                 <SelectValue placeholder={isLoadingUnits ? "..." : "Unidad"} />
               </SelectTrigger>
               <SelectContent className="rounded-xl shadow-xl border-slate-100">
-                {filterUnitsForCategory(item.category, units).map(u => (
+                {filterUnitsForCategory(item.category, units, item.material_name).map(u => (
                   <SelectItem key={u.id} value={u.id} className="text-xs">
                     {u.name}
                   </SelectItem>
@@ -836,7 +836,7 @@ const PurchaseOrderItemsTable: React.FC<PurchaseOrderItemsTableProps> = ({
                   <SelectValue placeholder={isLoadingUnits ? "..." : "Ud."} />
                 </SelectTrigger>
                  <SelectContent>
-                   {filterUnitsForCategory(item.category, units).map(u => <SelectItem key={u.id} value={u.id}>{u.name}</SelectItem>)}
+                   {filterUnitsForCategory(item.category, units, item.material_name).map(u => <SelectItem key={u.id} value={u.id}>{u.name}</SelectItem>)}
                  </SelectContent>
               </Select>
             </div>

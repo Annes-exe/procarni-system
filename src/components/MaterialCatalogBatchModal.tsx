@@ -8,7 +8,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { useQuery } from '@tanstack/react-query';
 import { searchMaterialsBySupplier, searchMaterials, getAllUnits, getAllMaterialCategories } from '@/integrations/supabase/data';
 import { Layers, Search, Plus, Minus, Check, Package, CheckSquare, Square, Loader2, Sparkles, AlertCircle, ShoppingCart } from 'lucide-react';
-import { UnitOfMeasure } from '@/integrations/supabase/services/unitService';
+import { UnitOfMeasure, filterUnitsForMaterialCategory } from '@/integrations/supabase/services/unitService';
 import { MaterialCategory } from '@/integrations/supabase/types';
 
 interface BatchMaterialOption {
@@ -68,19 +68,12 @@ interface SelectedItemState {
   description: string;
 }
 
-export const filterUnitsForCategory = (categoryName: string | undefined, allUnits: UnitOfMeasure[]) => {
-  if (!categoryName) return allUnits;
-  const catUpper = categoryName.toUpperCase();
-  if (catUpper === 'SECA') {
-    return allUnits.filter(u => ['KG', 'LT', 'GR'].includes(u.name.toUpperCase()));
-  }
-  if (catUpper === 'FRESCA') {
-    return allUnits.filter(u => ['KG'].includes(u.name.toUpperCase()));
-  }
-  if (catUpper === 'EMPAQUE') {
-    return allUnits.filter(u => ['MT', 'UND'].includes(u.name.toUpperCase()));
-  }
-  return allUnits;
+export const filterUnitsForCategory = (
+  categoryName: string | undefined,
+  allUnits: UnitOfMeasure[],
+  materialName?: string | null
+) => {
+  return filterUnitsForMaterialCategory(categoryName, allUnits, materialName);
 };
 
 const MaterialCatalogBatchModal: React.FC<MaterialCatalogBatchModalProps> = ({
@@ -179,7 +172,7 @@ const MaterialCatalogBatchModal: React.FC<MaterialCatalogBatchModalProps> = ({
         next.delete(mat.id);
       } else {
         // Find default unit
-        const validUnits = filterUnitsForCategory(mat.category || undefined, units);
+        const validUnits = filterUnitsForCategory(mat.category || undefined, units, mat.name);
         const defaultUnit = validUnits.find(u => u.name === mat.unit) || validUnits[0] || units[0];
         
         next.set(mat.id, {
@@ -212,7 +205,7 @@ const MaterialCatalogBatchModal: React.FC<MaterialCatalogBatchModalProps> = ({
       const next = new Map(prev);
       filteredMaterials.forEach((mat) => {
         if (!next.has(mat.id)) {
-          const validUnits = filterUnitsForCategory(mat.category || undefined, units);
+          const validUnits = filterUnitsForCategory(mat.category || undefined, units, mat.name);
           const defaultUnit = validUnits.find(u => u.name === mat.unit) || validUnits[0] || units[0];
           next.set(mat.id, {
             quantity: 1,
@@ -412,7 +405,7 @@ const MaterialCatalogBatchModal: React.FC<MaterialCatalogBatchModalProps> = ({
                 const isSelected = selectedMap.has(mat.id);
                 const isAlreadyInOrder = existingMaterialIds.has(mat.id);
                 const itemState = selectedMap.get(mat.id);
-                const validUnits = filterUnitsForCategory(mat.category, units);
+                const validUnits = filterUnitsForCategory(mat.category, units, mat.name);
 
                 return (
                   <div

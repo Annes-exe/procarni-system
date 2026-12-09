@@ -228,7 +228,7 @@ export const DotacionGeneratePODialog: React.FC<DotacionGeneratePODialogProps> =
             materialCode: mapping?.materialCode || null,
             unitId: undUnit?.id || mapping?.unitId || null,
             quantity: it.looseUnitsToBuy,
-            unit: undUnit?.name || 'UND', // Unidad de medida exacta solicitada: UND
+            unit: undUnit?.name || 'UNIDAD', // Unidad de medida canónica
             unitPrice: 0,
             isExempt: mapping ? mapping.isExempt : false,
             selected: true,

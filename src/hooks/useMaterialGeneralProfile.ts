@@ -8,6 +8,7 @@ import { format } from 'date-fns';
 import { supabase } from '@/integrations/supabase/client';
 import { updateMaterial, createMaterial } from '@/integrations/supabase/services/materialService';
 import { getSuppliersByMaterial, getAllUnits } from '@/integrations/supabase/data';
+import { filterUnitsForMaterialCategory, findUnitByCanonicalName, isUnitAllowedForMaterialCategory } from '@/integrations/supabase/services/unitService';
 import { getPriceHistoryByMaterialId } from '@/integrations/supabase/services/priceHistoryService';
 import { getAllMaterialCategories } from '@/integrations/supabase/services/materialCategoryService';
 import { useSession } from '@/components/SessionContextProvider';
@@ -618,13 +619,18 @@ export function useMaterialGeneralProfile() {
       setSelectedParentName('');
     }
 
-    if (material.unit_id) {
-      setSelectedUnitId(material.unit_id);
+    const unitByFk = material.unit_id ? units.find((u) => u.id === material.unit_id) : undefined;
+    if (unitByFk) {
+      setSelectedUnitId(unitByFk.id);
     } else if (units.length > 0 && material.unit) {
-      const matchingUnit = units.find((u) => u.name.toUpperCase() === material.unit?.toUpperCase());
+      const matchingUnit = findUnitByCanonicalName(units, material.unit);
       if (matchingUnit) {
         setSelectedUnitId(matchingUnit.id);
+      } else if (material.unit_id) {
+        setSelectedUnitId(material.unit_id);
       }
+    } else if (material.unit_id) {
+      setSelectedUnitId(material.unit_id);
     }
   }, [material, units, isNew]);
 
@@ -700,42 +706,41 @@ export function useMaterialGeneralProfile() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedCategory, isNew]);
 
-  const filteredUnits = useMemo(() => {
-    if (!selectedCategory) return units;
-    const catUpper = selectedCategory.toUpperCase();
-    if (catUpper === 'SECA') {
-      return units.filter((u) => ['KG', 'LT', 'GR'].includes(u.name.toUpperCase()));
-    }
-    if (catUpper === 'FRESCA') {
-      return units.filter((u) => ['KG'].includes(u.name.toUpperCase()));
-    }
-    if (catUpper === 'EMPAQUE') {
-      return units.filter((u) => ['MT', 'UND'].includes(u.name.toUpperCase()));
-    }
-    return units;
-  }, [selectedCategory, units]);
+  const effectiveMaterialNameForUnits =
+    specialStructure === 'TRIPAS'
+      ? 'TRIPAS'
+      : specialStructure === 'BOLSAS_TERMO'
+        ? btPrefix
+        : materialName;
 
-  // Adjust unit if category changes and the current unit is not allowed
+  const filteredUnits = useMemo(() => {
+    return filterUnitsForMaterialCategory(selectedCategory, units, effectiveMaterialNameForUnits);
+  }, [selectedCategory, units, effectiveMaterialNameForUnits]);
+
+  // Adjust unit if category or EMPAQUE subtype changes and the current unit is not allowed
   useEffect(() => {
     if (!selectedCategory || units.length === 0 || !selectedUnitId) return;
-    const catUpper = selectedCategory.toUpperCase();
     const currentUnitObj = units.find((u) => u.id === selectedUnitId);
     if (!currentUnitObj) return;
 
-    const currentUnitName = currentUnitObj.name.toUpperCase();
-    let allowedNames: string[] = [];
-    if (catUpper === 'SECA') allowedNames = ['KG', 'LT', 'GR'];
-    else if (catUpper === 'FRESCA') allowedNames = ['KG'];
-    else if (catUpper === 'EMPAQUE') allowedNames = ['MT', 'UND'];
+    const allowedUnits = filterUnitsForMaterialCategory(selectedCategory, units, effectiveMaterialNameForUnits);
+    const isCurrentAllowed = allowedUnits.some((u) => u.id === currentUnitObj.id);
 
-    if (allowedNames.length > 0 && !allowedNames.includes(currentUnitName)) {
-      const defaultUnitName = allowedNames[0];
-      const found = units.find((u) => u.name.toUpperCase() === defaultUnitName);
-      if (found) {
-        setSelectedUnitId(found.id);
+    if (allowedUnits.length > 0 && !isCurrentAllowed) {
+      let preferred = allowedUnits[0];
+      if (selectedCategory.toUpperCase() === 'EMPAQUE') {
+        const nameUpper = effectiveMaterialNameForUnits.toUpperCase();
+        if (nameUpper.startsWith('TRIPA')) {
+          preferred = findUnitByCanonicalName(allowedUnits, 'METRO') || preferred;
+        } else if (nameUpper.startsWith('BOLSA')) {
+          preferred = findUnitByCanonicalName(allowedUnits, 'UNIDAD') || preferred;
+        }
+      }
+      if (preferred) {
+        setSelectedUnitId(preferred.id);
       }
     }
-  }, [selectedCategory, units, selectedUnitId]);
+  }, [selectedCategory, units, selectedUnitId, effectiveMaterialNameForUnits]);
 
   useEffect(() => {
     if (selectedCategory === 'FRESCA') {
@@ -816,20 +821,15 @@ export function useMaterialGeneralProfile() {
     try {
       setIsSaving(true);
       const targetUnit = units.find((u) => u.id === selectedUnitId);
-      const unitName = targetUnit ? targetUnit.name : 'KG';
+      const unitName = targetUnit ? targetUnit.name : 'KILO';
 
-      const catUpper = selectedCategory.toUpperCase();
-      const unitUpper = unitName.toUpperCase();
-      if (catUpper === 'SECA' && !['KG', 'LT', 'GR'].includes(unitUpper)) {
-        toast.error('Para la categoría SECA, las unidades permitidas son: KG, LT, GR');
-        return;
-      }
-      if (catUpper === 'FRESCA' && unitUpper !== 'KG') {
-        toast.error('Para la categoría FRESCA, la única unidad permitida es: KG');
-        return;
-      }
-      if (catUpper === 'EMPAQUE' && !['MT', 'UND'].includes(unitUpper)) {
-        toast.error('Para la categoría EMPAQUE, las unidades permitidas son: MT (TRIPAS), UND (BOLSAS)');
+      const unitValidation = isUnitAllowedForMaterialCategory(
+        selectedCategory,
+        unitName,
+        effectiveMaterialNameForUnits
+      );
+      if (!unitValidation.valid && unitValidation.errorMessage) {
+        toast.error(unitValidation.errorMessage);
         return;
       }
 
@@ -905,13 +905,14 @@ export function useMaterialGeneralProfile() {
 
   const handleGenerarOrdenCompra = () => {
     if (!material) return;
+    const targetUnit = units.find((u) => u.id === selectedUnitId);
     clearCart();
     addItem({
       material_id: material.id,
       material_name: material.name || '',
       quantity: 1,
       unit_price: purchaseStats.lastCost || 0,
-      unit: material.unit || 'KG',
+      unit: targetUnit?.name || material.unit || 'KILO',
       unit_id: selectedUnitId || null,
       is_exempt: selectedCategory === 'FRESCA' ? true : isExempt,
     });
