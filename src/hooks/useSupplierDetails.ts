@@ -980,6 +980,7 @@ export function useSupplierDetails() {
     suggestedMaterials,
     filteredSuggestedMaterials,
     selectedSuggestIds,
+    setSelectedSuggestIds,
     toggleSuggestSelection,
     handleGenerateOCFromSuggestions,
     // association dialog
