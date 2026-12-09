@@ -498,11 +498,11 @@ const ClipboardImportModal: React.FC<ClipboardImportModalProps> = ({
       // If matched, infer unit of measure from catalog material if not explicitly specified
       if (bestMatch) {
         if (!hasExplicitUnit) {
-          const validUnits = filterUnitsForCategory(bestMatch.category, units);
+          const validUnits = filterUnitsForCategory(bestMatch.category, units, bestMatch.name);
           const defaultUnit = validUnits.find(u => u.name.toUpperCase() === (bestMatch.unit || '').toUpperCase() || u.id === bestMatch.unit_id) || validUnits[0] || units[0];
-          unitName = defaultUnit ? defaultUnit.name : (bestMatch.unit || 'UND');
+          unitName = defaultUnit ? defaultUnit.name : (bestMatch.unit || 'UNIDAD');
         } else {
-          const validUnits = filterUnitsForCategory(bestMatch.category, units);
+          const validUnits = filterUnitsForCategory(bestMatch.category, units, bestMatch.name);
           const isCompatible = validUnits.some(u => u.name.toUpperCase() === unitName.toUpperCase());
           if (!isCompatible) {
             const defaultUnit = validUnits.find(u => u.name.toUpperCase() === (bestMatch.unit || '').toUpperCase() || u.id === bestMatch.unit_id) || validUnits[0];
@@ -539,7 +539,7 @@ const ClipboardImportModal: React.FC<ClipboardImportModalProps> = ({
       setParsedLines(prev =>
         prev.map(l => {
           if (l.id === lineId) {
-            const validUnits = filterUnitsForCategory(material.category, units);
+            const validUnits = filterUnitsForCategory(material.category, units, material.name);
             const defaultUnit = validUnits.find(u => u.name.toUpperCase() === (material.unit || '').toUpperCase() || u.id === material.unit_id) || validUnits[0] || units[0];
 
             return {
@@ -565,7 +565,7 @@ const ClipboardImportModal: React.FC<ClipboardImportModalProps> = ({
     parsedLines.forEach(l => {
       if (l.matchedMaterial && l.quantity > 0) {
         const mat = l.matchedMaterial;
-        const validUnits = filterUnitsForCategory(mat.category, units);
+        const validUnits = filterUnitsForCategory(mat.category, units, mat.name);
         const matchedUnit = validUnits.find(u => u.name.toUpperCase() === l.unitName.toUpperCase() || u.id === mat.unit_id) || validUnits[0] || units[0];
 
         validItems.push({
@@ -811,7 +811,7 @@ const ClipboardImportModal: React.FC<ClipboardImportModalProps> = ({
                               <SelectValue />
                             </SelectTrigger>
                             <SelectContent className="rounded-xl shadow-xl border-slate-100">
-                              {filterUnitsForCategory(line.matchedMaterial?.category, units).map((u) => (
+                              {filterUnitsForCategory(line.matchedMaterial?.category, units, line.matchedMaterial?.name).map((u) => (
                                 <SelectItem key={u.id} value={u.name} className="text-xs">
                                   {u.name}
                                 </SelectItem>

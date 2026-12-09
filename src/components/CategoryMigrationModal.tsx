@@ -423,7 +423,7 @@ const CategoryMigrationModal: React.FC<CategoryMigrationModalProps> = ({
                 <div>
                   <p className="font-bold">Ajuste de Unidades Automático</p>
                   <p className="text-[11px] text-amber-800 mt-0.5 leading-relaxed">
-                    La categoría de destino <strong>{effectiveTarget.toUpperCase()}</strong> requiere unidades estandarizadas ({effectiveTarget.toUpperCase() === 'SECA' ? 'KG, LT, GR' : effectiveTarget.toUpperCase() === 'FRESCA' ? 'KG' : 'MT, UND'}). Las unidades no conformes se adaptarán automáticamente durante la migración.
+                    La categoría de destino <strong>{effectiveTarget.toUpperCase()}</strong> requiere unidades estandarizadas ({effectiveTarget.toUpperCase() === 'SECA' ? 'KILO, LITRO' : effectiveTarget.toUpperCase() === 'FRESCA' ? 'KILO' : 'METRO, CAJA, BULTO, UNIDAD'}). Las unidades no conformes se adaptarán automáticamente durante la migración.
                   </p>
                 </div>
               </div>

@@ -12,6 +12,7 @@ import { Separator } from '@/components/ui/separator';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Textarea } from '@/components/ui/textarea';
 import MaterialCreationDialog from '@/components/MaterialCreationDialog';
+import { filterUnitsForMaterialCategory } from '@/integrations/supabase/services/unitService';
 
 export interface QuoteRequestItemForm {
     id?: string;
@@ -47,21 +48,6 @@ interface QuoteRequestItemsTableProps {
     onItemChange: (index: number, field: keyof QuoteRequestItemForm, value: any) => void;
     onMaterialSelect: (index: number, material: MaterialSearchResult) => void;
 }
-
-const filterUnitsForCategory = (categoryName: string | undefined, allUnits: any[]) => {
-  if (!categoryName) return allUnits;
-  const catUpper = categoryName.toUpperCase();
-  if (catUpper === 'SECA') {
-    return allUnits.filter(u => ['KG', 'LT', 'GR'].includes(u.name.toUpperCase()));
-  }
-  if (catUpper === 'FRESCA') {
-    return allUnits.filter(u => ['KG'].includes(u.name.toUpperCase()));
-  }
-  if (catUpper === 'EMPAQUE') {
-    return allUnits.filter(u => ['MT', 'UND'].includes(u.name.toUpperCase()));
-  }
-  return allUnits;
-};
 
 const QuoteRequestItemsTable: React.FC<QuoteRequestItemsTableProps> = ({
     items,
@@ -241,7 +227,7 @@ const QuoteRequestItemsTable: React.FC<QuoteRequestItemsTableProps> = ({
                                 <SelectValue placeholder={isLoadingUnits ? "..." : "Unidad"} />
                             </SelectTrigger>
                             <SelectContent className="rounded-xl shadow-xl border-slate-100">
-                                {filterUnitsForCategory(item.category, units).map(u => (
+                                {filterUnitsForMaterialCategory(item.category, units, item.material_name).map(u => (
                                     <SelectItem key={u.id} value={u.id} className="text-xs">
                                         {u.name}
                                     </SelectItem>
@@ -369,7 +355,7 @@ const QuoteRequestItemsTable: React.FC<QuoteRequestItemsTableProps> = ({
                                     <SelectValue placeholder={isLoadingUnits ? "..." : "Ud."} />
                                 </SelectTrigger>
                                 <SelectContent>
-                                    {filterUnitsForCategory(item.category, units).map(u => <SelectItem key={u.id} value={u.id}>{u.name}</SelectItem>)}
+                                    {filterUnitsForMaterialCategory(item.category, units, item.material_name).map(u => <SelectItem key={u.id} value={u.id}>{u.name}</SelectItem>)}
                                 </SelectContent>
                             </Select>
                         </div>

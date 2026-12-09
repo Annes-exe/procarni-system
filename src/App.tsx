@@ -16,7 +16,7 @@ import SearchSuppliersByMaterial from "./pages/SearchSuppliersByMaterial";
 import SupplierDetails from "./pages/SupplierDetails";
 import SupplierManagement from "./pages/SupplierManagement";
 import MaterialManagement from "./pages/MaterialManagement";
-import BulkUpload from "./pages/BulkUpload";
+import DisabledModuleNotice from "./components/DisabledModuleNotice";
 import QuoteRequestManagement from "./pages/QuoteRequestManagement";
 import QuoteRequestDetails from "./pages/QuoteRequestDetails";
 import EditQuoteRequest from "./pages/EditQuoteRequest";
@@ -39,7 +39,6 @@ import ReportsAnalytics from "./pages/ReportsAnalytics"; // NEW IMPORT
 import PurchaseHistory from "./pages/PurchaseHistory"; // NEW IMPORT
 import Notifications from "./pages/Notifications";
 import GroupManagement from "./pages/GroupManagement";
-import MaterialCleanupDashboard from "./pages/MaterialCleanupDashboard";
 import MaterialApproval from "./pages/MaterialApproval";
 import PaymentRemindersDashboard from "./pages/PaymentRemindersDashboard";
 import MaterialGeneralProfile from "./pages/MaterialGeneralProfile";
@@ -79,7 +78,15 @@ const App = () => (
                   <Route path="/supplier-management" element={<SupplierManagement />} />
                   <Route path="/material-management" element={<MaterialManagement />} />
                   <Route path="/material/:id" element={<MaterialGeneralProfile />} />
-                  <Route path="/bulk-upload" element={<BulkUpload />} />
+                  <Route
+                    path="/bulk-upload"
+                    element={
+                      <DisabledModuleNotice
+                        title="Carga Masiva Deshabilitada"
+                        description="El módulo de carga masiva se encuentra deshabilitado actualmente."
+                      />
+                    }
+                  />
                   <Route path="/quote-request-management" element={<QuoteRequestManagement />} />
                   <Route path="/quote-requests/:id" element={<QuoteRequestDetails />} />
                   <Route path="/quote-requests/edit/:id" element={<EditQuoteRequest />} />
@@ -101,7 +108,15 @@ const App = () => (
                   <Route path="/price-matrix" element={<PriceMatrixPage />} />
                   <Route path="/notifications" element={<Notifications />} />
                   <Route path="/group-management" element={<GroupManagement />} />
-                  <Route path="/material-cleanup" element={<MaterialCleanupDashboard />} />
+                  <Route
+                    path="/material-cleanup"
+                    element={
+                      <DisabledModuleNotice
+                        title="Limpieza de Catálogo Deshabilitada"
+                        description="El módulo de limpieza de catálogo se encuentra deshabilitado actualmente."
+                      />
+                    }
+                  />
                   <Route path="/material-approval" element={<MaterialApproval />} />
                   <Route path="/payment-reminders" element={<PaymentRemindersDashboard />} />
                   <Route path="/purchase-reminders" element={<PurchaseReminders />} />

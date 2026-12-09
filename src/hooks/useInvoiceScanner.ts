@@ -447,7 +447,7 @@ export function useInvoiceScanner({
       .filter((item) => item.matchedMaterial && item.quantity > 0)
       .map((item) => {
         const mat = item.matchedMaterial!;
-        const availableUnits = filterUnitsForCategory(mat.category, units);
+        const availableUnits = filterUnitsForCategory(mat.category, units, mat.name);
         let selectedUnit = availableUnits.find(
           (u) => u.name.toUpperCase() === item.unitName.toUpperCase()
         );

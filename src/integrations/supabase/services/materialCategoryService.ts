@@ -1,6 +1,7 @@
 import { logAudit } from './auditLogService';
 import { supabase } from '../client';
 import { MaterialCategory } from '../types';
+import { canonicalUnitName, getAllUnits, isUnitAllowedForMaterialCategory } from './unitService';
 import { showError } from '@/utils/toast';
 
 /**
@@ -204,27 +205,34 @@ export const migrateCategoryMaterials = async ({
       return { success: false, count: 0, error: 'Sin materiales' };
     }
 
-    // 3. Prepare updates, handling unit adaptations for strict categories (SECA, FRESCA, EMPAQUE)
+    // 3. Prepare updates, handling unit adaptations for strict categories (SECA, FRESCA, EMPAQUE) using canonical units + unit_id FK
     const targetUpper = trimmedTarget.toUpperCase();
-    const idsToUpdate = materialsToMigrate.map(m => m.id);
+    const activeUnits = await getAllUnits();
+    const unitIdByName = new Map(activeUnits.map((u) => [u.name.toUpperCase(), u.id]));
 
     let adaptedCount = 0;
     for (const mat of materialsToMigrate) {
-      const currentUnitUpper = (mat.unit || '').toUpperCase();
-      let newUnit = mat.unit;
+      const currentCanonical = canonicalUnitName(mat.unit);
+      let nextCanonical = currentCanonical;
 
-      if (targetUpper === 'SECA' && !['KG', 'LT', 'GR'].includes(currentUnitUpper)) {
-        newUnit = 'KG';
-      } else if (targetUpper === 'FRESCA' && currentUnitUpper !== 'KG') {
-        newUnit = 'KG';
-      } else if (targetUpper === 'EMPAQUE' && !['MT', 'UND'].includes(currentUnitUpper)) {
-        const nameUpper = (mat.name || '').toUpperCase();
-        newUnit = nameUpper.startsWith('TRIPA') ? 'MT' : 'UND';
+      if (!isUnitAllowedForMaterialCategory(targetUpper, currentCanonical, mat.name).valid) {
+        if (targetUpper === 'SECA' || targetUpper === 'FRESCA') {
+          nextCanonical = 'KILO';
+        } else if (targetUpper === 'EMPAQUE') {
+          const nameUpper = (mat.name || '').toUpperCase();
+          nextCanonical = nameUpper.startsWith('TRIPA') ? 'METRO' : 'UNIDAD';
+        }
       }
 
-      const updatePayload: { category: string; unit?: string } = { category: trimmedTarget };
-      if (newUnit !== mat.unit) {
-        updatePayload.unit = newUnit;
+      const nextUnitId = unitIdByName.get(nextCanonical);
+      const updatePayload: { category: string; unit?: string; unit_id?: string | null } = {
+        category: trimmedTarget,
+      };
+      if (nextCanonical && nextCanonical !== (mat.unit || '').toUpperCase()) {
+        updatePayload.unit = nextCanonical;
+        if (nextUnitId) {
+          updatePayload.unit_id = nextUnitId;
+        }
         adaptedCount++;
       }
 
