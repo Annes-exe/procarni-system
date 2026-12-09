@@ -11,7 +11,7 @@ import { createMaterial, createSupplierMaterialRelation, searchMaterials, getMat
 import { useSession } from '@/components/SessionContextProvider';
 import { useQuery } from '@tanstack/react-query';
 import { Material, MaterialCategory } from '@/integrations/supabase/types';
-import { UnitOfMeasure } from '@/integrations/supabase/services/unitService';
+import { UnitOfMeasure, filterUnitsForMaterialCategory, findUnitByCanonicalName, isUnitAllowedForMaterialCategory } from '@/integrations/supabase/services/unitService';
 import { Loader2, Check, Layers, FolderTree, X } from 'lucide-react';
 import { supabase } from '@/integrations/supabase/client';
 import SmartSearch from '@/components/SmartSearch';
@@ -132,8 +132,10 @@ const MaterialCreationDialog: React.FC<MaterialCreationDialogProps> = ({
         setMaterialName(editingMaterial.name || '');
         setCategory(editingMaterial.category || '');
         
-        // Find matching unit id by unit name
-        const matchedUnit = units.find(u => u.name === editingMaterial.unit);
+        // Prefer unit_id FK, fall back to canonical name matching
+        const matchedUnit =
+          units.find(u => u.id === editingMaterial.unit_id) ||
+          findUnitByCanonicalName(units, editingMaterial.unit || '');
         setUnit(matchedUnit?.id || editingMaterial.unit_id || '');
         
         setIsExempt(editingMaterial.is_exempt || false);
@@ -385,19 +387,19 @@ const MaterialCreationDialog: React.FC<MaterialCreationDialogProps> = ({
     let targetUnitName = '';
 
     if (categoryUpper === 'SECA' || categoryUpper === 'FRESCA') {
-      targetUnitName = 'KG';
+      targetUnitName = 'KILO';
     } else if (categoryUpper === 'EMPAQUE') {
       if (currentPrefix === 'tripa') {
-        targetUnitName = 'MT';
+        targetUnitName = 'METRO';
       } else if (currentPrefix === 'bolsa') {
-        targetUnitName = 'UND';
+        targetUnitName = 'UNIDAD';
       }
     } else if (categoryUpper) {
-      targetUnitName = 'UND';
+      targetUnitName = 'UNIDAD';
     }
 
     if (targetUnitName && units.length > 0) {
-      const foundUnit = units.find(u => u.name.toUpperCase() === targetUnitName);
+      const foundUnit = findUnitByCanonicalName(units, targetUnitName);
       if (foundUnit) {
         setUnit(foundUnit.id);
         // Record this autofill to prevent loops or overriding manual changes
@@ -406,51 +408,43 @@ const MaterialCreationDialog: React.FC<MaterialCreationDialogProps> = ({
     }
   }, [category, materialName, units, categories, editingMaterial]);
 
-  // Restrict units based on selected category
-  const filteredUnits = React.useMemo(() => {
-    if (!category) return units;
-    const catUpper = category.toUpperCase();
-    if (catUpper === 'SECA') {
-      return units.filter(u => ['KG', 'LT', 'GR'].includes(u.name.toUpperCase()));
-    }
-    if (catUpper === 'FRESCA') {
-      return units.filter(u => ['KG'].includes(u.name.toUpperCase()));
-    }
-    if (catUpper === 'EMPAQUE') {
-      return units.filter(u => ['MT', 'UND'].includes(u.name.toUpperCase()));
-    }
-    return units;
-  }, [category, units]);
+  const effectiveMaterialNameForUnits =
+    specialStructure === 'TRIPAS'
+      ? 'TRIPAS'
+      : specialStructure === 'BOLSAS_TERMO'
+        ? btPrefix
+        : materialName;
 
-  // Adjust unit if category changes and the current unit is not allowed
+  // Restrict units based on selected category (and TRIPAS/BOLSAS subtype in EMPAQUE)
+  const filteredUnits = React.useMemo(() => {
+    return filterUnitsForMaterialCategory(category, units, effectiveMaterialNameForUnits);
+  }, [category, units, effectiveMaterialNameForUnits]);
+
+  // Adjust unit if category or EMPAQUE subtype changes and the current unit is not allowed
   useEffect(() => {
     if (!category || units.length === 0) return;
     const catUpper = category.toUpperCase();
     const currentUnitObj = units.find(u => u.id === unit);
     if (!currentUnitObj) return;
 
-    const currentUnitName = currentUnitObj.name.toUpperCase();
-    let allowedNames: string[] = [];
-    if (catUpper === 'SECA') allowedNames = ['KG', 'LT', 'GR'];
-    else if (catUpper === 'FRESCA') allowedNames = ['KG'];
-    else if (catUpper === 'EMPAQUE') allowedNames = ['MT', 'UND'];
+    const allowedUnits = filterUnitsForMaterialCategory(category, units, effectiveMaterialNameForUnits);
+    const isCurrentAllowed = allowedUnits.some(u => u.id === currentUnitObj.id);
 
-    if (allowedNames.length > 0 && !allowedNames.includes(currentUnitName)) {
-      let defaultUnitName = allowedNames[0];
+    if (allowedUnits.length > 0 && !isCurrentAllowed) {
+      let preferred = allowedUnits[0];
       if (catUpper === 'EMPAQUE') {
-        const nameUpper = materialName.toUpperCase();
-        if (nameUpper.startsWith('TRIPA')) defaultUnitName = 'MT';
-        else if (nameUpper.startsWith('BOLSA')) defaultUnitName = 'UND';
+        const nameUpper = effectiveMaterialNameForUnits.toUpperCase();
+        if (nameUpper.startsWith('TRIPA')) {
+          preferred = findUnitByCanonicalName(allowedUnits, 'METRO') || preferred;
+        } else if (nameUpper.startsWith('BOLSA')) {
+          preferred = findUnitByCanonicalName(allowedUnits, 'UNIDAD') || preferred;
+        }
       }
-      const found = units.find(u => u.name.toUpperCase() === defaultUnitName);
-      if (found) {
-        setUnit(found.id);
-      } else {
-        const fallback = units.find(u => allowedNames.includes(u.name.toUpperCase()));
-        if (fallback) setUnit(fallback.id);
+      if (preferred) {
+        setUnit(preferred.id);
       }
     }
-  }, [category, units, materialName]);
+  }, [category, units, effectiveMaterialNameForUnits, unit]);
 
   // Logic to check for existing material as the user types (debounced check)
   useEffect(() => {
@@ -531,20 +525,9 @@ const MaterialCreationDialog: React.FC<MaterialCreationDialogProps> = ({
       const selectedUnitObj = units.find(u => u.id === unit);
       const unitName = selectedUnitObj?.name || '';
 
-      const catUpper = category.toUpperCase();
-      const unitUpper = unitName.toUpperCase();
-      if (catUpper === 'SECA' && !['KG', 'LT', 'GR'].includes(unitUpper)) {
-        showError('Para la categoría SECA, las unidades permitidas son: KG, LT, GR');
-        setIsSubmitting(false);
-        return;
-      }
-      if (catUpper === 'FRESCA' && unitUpper !== 'KG') {
-        showError('Para la categoría FRESCA, la única unidad permitida es: KG');
-        setIsSubmitting(false);
-        return;
-      }
-      if (catUpper === 'EMPAQUE' && !['MT', 'UND'].includes(unitUpper)) {
-        showError('Para la categoría EMPAQUE, las unidades permitidas son: MT (TRIPAS), UND (BOLSAS)');
+      const unitValidation = isUnitAllowedForMaterialCategory(category, unitName, effectiveMaterialNameForUnits);
+      if (!unitValidation.valid && unitValidation.errorMessage) {
+        showError(unitValidation.errorMessage);
         setIsSubmitting(false);
         return;
       }

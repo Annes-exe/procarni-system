@@ -19,7 +19,7 @@ import InlineEditableCell from '@/components/InlineEditableCell';
 import { getPaginatedMaterials, createMaterial, updateMaterial, deleteMaterial, getAllMaterialCategories, getAllUnits, getMaterialChildren } from '@/integrations/supabase/data';
 import { showError, showSuccess } from '@/utils/toast';
 import { Material } from '@/integrations/supabase/types';
-import { UnitOfMeasure } from '@/integrations/supabase/services/unitService';
+import { UnitOfMeasure, filterUnitsForMaterialCategory, findUnitByCanonicalName, isUnitAllowedForMaterialCategory } from '@/integrations/supabase/services/unitService';
 import { MaterialCategory } from '@/integrations/supabase/services/materialCategoryService';
 
 import { useSession } from '@/components/SessionContextProvider';
@@ -39,18 +39,7 @@ import PaginationControls from '@/components/PaginationControls';
 import MaterialResolutionModal from '@/components/MaterialResolutionModal';
 
 const getAllowedUnitsForCategory = (categoryName: string | null | undefined, unitsList: UnitOfMeasure[]) => {
-  if (!categoryName) return unitsList;
-  const catUpper = categoryName.toUpperCase();
-  if (catUpper === 'SECA') {
-    return unitsList.filter(u => ['KG', 'LT', 'GR'].includes(u.name.toUpperCase()));
-  }
-  if (catUpper === 'FRESCA') {
-    return unitsList.filter(u => ['KG'].includes(u.name.toUpperCase()));
-  }
-  if (catUpper === 'EMPAQUE') {
-    return unitsList.filter(u => ['MT', 'UND'].includes(u.name.toUpperCase()));
-  }
-  return unitsList;
+  return filterUnitsForMaterialCategory(categoryName, unitsList);
 };
 
 const ChildMaterialsRow = ({
@@ -457,47 +446,53 @@ const MaterialManagement = () => {
     // If renaming to something that starts with "tripa", auto-assign category and unit
     if (field === 'name' && newValue.toLowerCase().startsWith('tripa')) {
       const empaqueCategory = categories.find(c => c.name.toUpperCase() === 'EMPAQUE');
-      const mtUnit = units.find(u => u.name.toLowerCase() === 'mt');
+      const mtUnit = findUnitByCanonicalName(units, 'METRO');
       if (empaqueCategory) updates.category = empaqueCategory.name;
-      if (mtUnit) updates.unit = mtUnit.name;
+      if (mtUnit) {
+        updates.unit = mtUnit.name;
+        updates.unit_id = mtUnit.id;
+      }
+    }
+
+    // Keep unit_id FK synchronized when editing unit inline
+    if (field === 'unit') {
+      const matchedUnit = findUnitByCanonicalName(units, newValue);
+      if (matchedUnit) {
+        updates.unit = matchedUnit.name;
+        updates.unit_id = matchedUnit.id;
+      }
     }
 
     // Auto-adjust unit if category changes and the current unit is not allowed
     if (field === 'category') {
       const targetCatUpper = newValue.toUpperCase();
+      const targetName = updates.name || material.name || '';
       const currentUnitUpper = (updates.unit || material.unit || '').toUpperCase();
-      let allowedNames: string[] = [];
-      if (targetCatUpper === 'SECA') allowedNames = ['KG', 'LT', 'GR'];
-      else if (targetCatUpper === 'FRESCA') allowedNames = ['KG'];
-      else if (targetCatUpper === 'EMPAQUE') allowedNames = ['MT', 'UND'];
+      const allowedUnits = filterUnitsForMaterialCategory(newValue, units, targetName);
+      const isCurrentAllowed = isUnitAllowedForMaterialCategory(newValue, currentUnitUpper, targetName).valid;
 
-      if (allowedNames.length > 0 && !allowedNames.includes(currentUnitUpper)) {
-        let defaultUnitName = allowedNames[0];
+      if (allowedUnits.length > 0 && !isCurrentAllowed) {
+        let preferred = allowedUnits[0];
         if (targetCatUpper === 'EMPAQUE') {
-          const nameUpper = (updates.name || material.name || '').toUpperCase();
-          if (nameUpper.startsWith('TRIPA')) defaultUnitName = 'MT';
-          else if (nameUpper.startsWith('BOLSA')) defaultUnitName = 'UND';
+          const nameUpper = targetName.toUpperCase();
+          if (nameUpper.startsWith('TRIPA')) {
+            preferred = findUnitByCanonicalName(allowedUnits, 'METRO') || preferred;
+          } else if (nameUpper.startsWith('BOLSA')) {
+            preferred = findUnitByCanonicalName(allowedUnits, 'UNIDAD') || preferred;
+          }
         }
-        updates.unit = defaultUnitName;
+        updates.unit = preferred.name;
+        updates.unit_id = preferred.id;
       }
     }
 
     // Double check unit constraints validation
     const finalCategory = (field === 'category' ? newValue : material.category) || '';
     const finalUnit = (field === 'unit' ? newValue : updates.unit || material.unit) || '';
-    const catUpper = finalCategory.toUpperCase();
-    const unitUpper = finalUnit.toUpperCase();
-
-    if (catUpper === 'SECA' && !['KG', 'LT', 'GR'].includes(unitUpper)) {
-      showError('Para la categoría SECA, las unidades permitidas son: KG, LT, GR');
-      return;
-    }
-    if (catUpper === 'FRESCA' && unitUpper !== 'KG') {
-      showError('Para la categoría FRESCA, la única unidad permitida es: KG');
-      return;
-    }
-    if (catUpper === 'EMPAQUE' && !['MT', 'UND'].includes(unitUpper)) {
-      showError('Para la categoría EMPAQUE, las unidades permitidas son: MT, UND');
+    const finalName = (field === 'name' ? newValue : updates.name || material.name) || '';
+    const unitValidation = isUnitAllowedForMaterialCategory(finalCategory, finalUnit, finalName);
+    if (!unitValidation.valid && unitValidation.errorMessage) {
+      showError(unitValidation.errorMessage);
       return;
     }
 

@@ -5,10 +5,12 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { PlusCircle, Trash2, Loader2, Ruler } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { Switch } from '@/components/ui/switch';
+import { Badge } from '@/components/ui/badge';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from '@/components/ui/dialog';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '@/components/ui/alert-dialog';
-import { getAllUnits, createUnit, deleteUnit } from '@/integrations/supabase/data';
+import { getAllUnits, createUnit, deleteUnit, toggleUnitActive } from '@/integrations/supabase/data';
 import { showError, showSuccess } from '@/utils/toast';
 import { useSession } from '@/components/SessionContextProvider';
 
@@ -26,8 +28,8 @@ const UnitOfMeasureModal: React.FC<UnitOfMeasureModalProps> = ({ open, onOpenCha
     const [unitToDeleteId, setUnitToDeleteId] = useState<string | null>(null);
 
     const { data: units = [], isLoading } = useQuery({
-        queryKey: ['units_of_measure'],
-        queryFn: getAllUnits,
+        queryKey: ['units_of_measure', 'all'],
+        queryFn: () => getAllUnits(true),
     });
 
     const createMutation = useMutation({
@@ -36,6 +38,16 @@ const UnitOfMeasureModal: React.FC<UnitOfMeasureModalProps> = ({ open, onOpenCha
             queryClient.invalidateQueries({ queryKey: ['units_of_measure'] });
             setNewUnitName('');
             showSuccess('Unidad de medida creada.');
+        },
+    });
+
+    const toggleMutation = useMutation({
+        mutationFn: ({ id, isActive }: { id: string; isActive: boolean }) => toggleUnitActive(id, isActive),
+        onSuccess: (success, variables) => {
+            if (success) {
+                queryClient.invalidateQueries({ queryKey: ['units_of_measure'] });
+                showSuccess(variables.isActive ? 'Unidad de medida habilitada.' : 'Unidad de medida deshabilitada.');
+            }
         },
     });
 
@@ -70,14 +82,14 @@ const UnitOfMeasureModal: React.FC<UnitOfMeasureModalProps> = ({ open, onOpenCha
 
     return (
         <Dialog open={open} onOpenChange={onOpenChange}>
-            <DialogContent className="sm:max-w-[425px]">
+            <DialogContent className="sm:max-w-[520px]">
                 <DialogHeader>
                     <DialogTitle className="flex items-center gap-2">
-                        <Ruler className="h-5 w-5 text-procarni-primary" />
+                        <Ruler className="h-5 w-5 text-procarni-primary" aria-hidden="true" />
                         Gestionar Unidades de Medida
                     </DialogTitle>
                     <DialogDescription>
-                        Añade o elimina las unidades de medida utilizadas para los materiales.
+                        Añade, habilita, deshabilita o elimina las unidades de medida utilizadas en el sistema.
                     </DialogDescription>
                 </DialogHeader>
 
@@ -101,42 +113,67 @@ const UnitOfMeasureModal: React.FC<UnitOfMeasureModalProps> = ({ open, onOpenCha
 
                 <div className="max-h-[300px] overflow-y-auto rounded-md border">
                     <Table>
-                        <TableHeader className="bg-muted/50 sticky top-0">
+                        <TableHeader className="bg-muted/50 sticky top-0 z-10">
                             <TableRow>
                                 <TableHead>Nombre</TableHead>
+                                <TableHead>Estado</TableHead>
                                 <TableHead className="text-right">Acciones</TableHead>
                             </TableRow>
                         </TableHeader>
                         <TableBody>
                             {isLoading ? (
                                 <TableRow>
-                                    <TableCell colSpan={2} className="h-24 text-center">
+                                    <TableCell colSpan={3} className="h-24 text-center">
                                         Cargando unidades...
                                     </TableCell>
                                 </TableRow>
                             ) : units.length === 0 ? (
                                 <TableRow>
-                                    <TableCell colSpan={2} className="h-24 text-center text-muted-foreground">
+                                    <TableCell colSpan={3} className="h-24 text-center text-muted-foreground">
                                         No hay unidades registradas.
                                     </TableCell>
                                 </TableRow>
                             ) : (
-                                units.map((unit) => (
-                                    <TableRow key={unit.id}>
-                                        <TableCell className="font-medium">{unit.name}</TableCell>
-                                        <TableCell className="text-right">
-                                            <Button
-                                                variant="ghost"
-                                                size="icon"
-                                                onClick={() => confirmDeleteUnit(unit.id)}
-                                                disabled={deleteMutation.isPending}
-                                                className="text-destructive hover:text-destructive hover:bg-destructive/10"
-                                            >
-                                                <Trash2 className="h-4 w-4" />
-                                            </Button>
-                                        </TableCell>
-                                    </TableRow>
-                                ))
+                                units.map((unit) => {
+                                    const isActive = unit.is_active !== false;
+                                    return (
+                                        <TableRow key={unit.id} className={!isActive ? 'opacity-60 bg-muted/20' : undefined}>
+                                            <TableCell className="font-medium">{unit.name}</TableCell>
+                                            <TableCell>
+                                                <Badge
+                                                    variant={isActive ? 'secondary' : 'outline'}
+                                                    className={isActive
+                                                        ? 'bg-emerald-50 text-procarni-secondary border-emerald-200'
+                                                        : 'bg-gray-100 text-gray-500 border-gray-200'}
+                                                >
+                                                    {isActive ? 'Activa' : 'Deshabilitada'}
+                                                </Badge>
+                                            </TableCell>
+                                            <TableCell className="text-right">
+                                                <div className="inline-flex items-center justify-end gap-2">
+                                                    <Switch
+                                                        checked={isActive}
+                                                        disabled={toggleMutation.isPending}
+                                                        aria-label={`${isActive ? 'Deshabilitar' : 'Habilitar'} unidad ${unit.name}`}
+                                                        onCheckedChange={(checked) =>
+                                                            toggleMutation.mutate({ id: unit.id, isActive: checked })
+                                                        }
+                                                    />
+                                                    <Button
+                                                        variant="ghost"
+                                                        size="icon"
+                                                        onClick={() => confirmDeleteUnit(unit.id)}
+                                                        disabled={deleteMutation.isPending}
+                                                        aria-label={`Eliminar unidad ${unit.name}`}
+                                                        className="text-destructive hover:text-destructive hover:bg-destructive/10"
+                                                    >
+                                                        <Trash2 className="h-4 w-4" aria-hidden="true" />
+                                                    </Button>
+                                                </div>
+                                            </TableCell>
+                                        </TableRow>
+                                    );
+                                })
                             )}
                         </TableBody>
                     </Table>
