@@ -188,7 +188,12 @@ const ServiceOrderDetails = () => {
       })) || [])
     ];
 
-    const groups: Record<string, { name: string; items: any[] }> = {};
+    type GroupedMaterialRow = NonNullable<typeof order.service_order_materials>[number] & {
+      suppliers?: { name?: string | null } | null;
+      materials?: { name?: string | null; code?: string | null } | null;
+      material_name?: string | null;
+    };
+    const groups: Record<string, { name: string; items: GroupedMaterialRow[] }> = {};
     order.service_order_materials?.forEach(item => {
       const supplierId = item.supplier_id;
       // @ts-ignore
@@ -304,7 +309,7 @@ const ServiceOrderDetails = () => {
       showSuccess('Orden de Servicio marcada como pagada exitosamente.');
       queryClient.invalidateQueries({ queryKey: ['serviceOrderDetails', id] });
       queryClient.invalidateQueries({ queryKey: ['serviceOrders'] });
-    } catch (error: any) {
+    } catch (error: unknown) {
       const errorMessage = error instanceof Error ? error.message : 'Error al registrar el pago.';
       showError(errorMessage);
     } finally {
@@ -353,7 +358,10 @@ const ServiceOrderDetails = () => {
 
     const toastId = showLoading(`Cambiando estado a ${STATUS_TRANSLATIONS[newStatus] || newStatus}...`);
     try {
-      const success = await serviceOrderService.updateStatus(order.id, newStatus as any);
+      const success = await serviceOrderService.updateStatus(
+        order.id,
+        newStatus as Parameters<typeof serviceOrderService.updateStatus>[1]
+      );
       if (success) {
         showSuccess(`Estado cambiado a ${STATUS_TRANSLATIONS[newStatus] || newStatus} exitosamente.`);
         queryClient.invalidateQueries({ queryKey: ['serviceOrderDetails', id] });
@@ -361,8 +369,8 @@ const ServiceOrderDetails = () => {
       } else {
         throw new Error('Error al actualizar el estado.');
       }
-    } catch (error: any) {
-      showError(error.message || 'Error al cambiar el estado.');
+    } catch (error: unknown) {
+      showError(error instanceof Error ? error.message : 'Error al cambiar el estado.');
     } finally {
       dismissToast(toastId);
     }
@@ -981,7 +989,7 @@ const ServiceOrderDetails = () => {
               <CardContent className="p-0">
                 {isMobile ? (
                   <div className="divide-y divide-slate-100">
-                    {group.items.map((item: any) => {
+                    {group.items.map((item) => {
                       const qty = Number(item.quantity || 1);
                       const unitPrice = Number(item.unit_price || 0);
                       const subtotal = qty * unitPrice;
@@ -1040,7 +1048,7 @@ const ServiceOrderDetails = () => {
                       </TableRow>
                     </TableHeader>
                     <TableBody>
-                      {group.items.map((item: any) => {
+                      {group.items.map((item) => {
                         const qty = Number(item.quantity || 1);
                         const unitPrice = Number(item.unit_price || 0);
                         const subtotal = qty * unitPrice;

@@ -157,8 +157,11 @@ const SupplierManagement = () => {
     });
   };
 
+  type SupplierMutationPayload = Parameters<typeof createSupplier>[0];
+  type SupplierMaterialsPayload = Parameters<typeof createSupplier>[1];
+
   const createMutation = useMutation({
-    mutationFn: ({ supplierData, materials }: { supplierData: any; materials: any }) =>
+    mutationFn: ({ supplierData, materials }: { supplierData: SupplierMutationPayload; materials: SupplierMaterialsPayload }) =>
       createSupplier(supplierData, materials),
     onSuccess: (responseData) => {
       if (responseData) {
@@ -173,7 +176,7 @@ const SupplierManagement = () => {
   });
 
   const updateMutation = useMutation({
-    mutationFn: ({ id, supplierData, materials }: { id: string; supplierData: any; materials: any }) =>
+    mutationFn: ({ id, supplierData, materials }: { id: string; supplierData: Partial<SupplierMutationPayload>; materials: SupplierMaterialsPayload }) =>
       updateSupplier(id, supplierData, materials),
     onSuccess: (responseData) => {
       if (responseData) {
@@ -224,11 +227,12 @@ const SupplierManagement = () => {
       queryClient.invalidateQueries({ queryKey: ['suppliers_paginated'] });
       showSuccess('Campo actualizado.');
     },
-    onError: (err: any) => {
-      if (err?.code === '23505') {
+    onError: (err: unknown) => {
+      const pgErr = err as { code?: string; message?: string } | null;
+      if (pgErr?.code === '23505') {
         showError('El RIF ingresado ya pertenece a otro proveedor. Verifícalo e intenta de nuevo.');
       } else {
-        showError(err.message || 'No se pudo actualizar el campo. Intenta de nuevo.');
+        showError(pgErr?.message || 'No se pudo actualizar el campo. Intenta de nuevo.');
       }
     },
   });
@@ -262,8 +266,9 @@ const SupplierManagement = () => {
       } else {
         showError('No se pudieron cargar los detalles completos del proveedor.');
       }
-    } catch (err: any) {
-      showError(`Error al cargar detalles del proveedor: ${err.message}`);
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Error desconocido';
+      showError(`Error al cargar detalles del proveedor: ${msg}`);
     } finally {
       setIsLoadingEditData(false);
     }
@@ -290,14 +295,14 @@ const SupplierManagement = () => {
     }
   };
 
-  const handleSubmitForm = async (data: any) => {
+  const handleSubmitForm = async (data: SupplierMutationPayload & { materials?: Array<{ material_id: string; specification?: string }> }) => {
     if (!userId) {
       showError('Usuario no autenticado. No se puede realizar la operación.');
       return;
     }
 
     const { materials, ...supplierData } = data;
-    const materialsPayload = materials?.map((mat: any) => ({
+    const materialsPayload = materials?.map((mat) => ({
       material_id: mat.material_id,
       specification: mat.specification,
     })) || [];
@@ -384,7 +389,7 @@ const SupplierManagement = () => {
                 </div>
               ) : (
                 <SupplierForm
-                  initialData={(editingSupplier as any) || undefined}
+                  initialData={(editingSupplier as unknown as Parameters<typeof SupplierForm>[0]['initialData']) || undefined}
                   onSubmit={handleSubmitForm}
                   onCancel={() => setIsFormOpen(false)}
                   isSubmitting={createMutation.isPending || updateMutation.isPending}

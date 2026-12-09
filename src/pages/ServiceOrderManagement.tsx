@@ -124,7 +124,7 @@ const ServiceOrderManagement = () => {
   // Centralized query for all tabs with pagination
   const { data, isLoading, isFetching, error } = useQuery({
     queryKey: ['serviceOrders_paginated', page, pageSize, debouncedSearch, activeTab, selectedUserId],
-    queryFn: () => serviceOrderService.getPaginated(page, pageSize, debouncedSearch, translateTabToStatus(activeTab) as any, selectedUserId),
+    queryFn: () => serviceOrderService.getPaginated(page, pageSize, debouncedSearch, translateTabToStatus(activeTab) as Parameters<typeof serviceOrderService.getPaginated>[3], selectedUserId),
     enabled: !!session,
     placeholderData: keepPreviousData,
   });
@@ -331,10 +331,10 @@ const ServiceOrderManagement = () => {
     const totalItemsCount = serviceItems.length + materialItems.length;
 
     const combinedItems = [
-      ...serviceItems.map((i: any) => ({ ...i, name: i.description, isService: true })),
-      ...materialItems.map((m: any) => ({ ...m, name: m.material_name || m.materials?.name || 'Material', isService: false }))
+      ...serviceItems.map((i) => ({ ...i, name: i.description, isService: true })),
+      ...materialItems.map((m) => ({ ...m, name: m.material_name || m.materials?.name || 'Material', isService: false }))
     ];
-    const totals = calculateTotals(combinedItems as any);
+    const totals = calculateTotals(combinedItems as unknown as Parameters<typeof calculateTotals>[0]);
 
     return (
       <Card
@@ -415,7 +415,7 @@ const ServiceOrderManagement = () => {
               <p className="text-xs text-slate-400 italic py-1 text-center">No hay ítems ni insumos registrados.</p>
             ) : (
               <div className="space-y-2">
-                {combinedItems.map((item: any, idx: number) => {
+                {combinedItems.map((item, idx: number) => {
                   const qty = Number(item.quantity || 1);
                   const unitPrice = Number(item.unit_price || 0);
                   const lineTotal = Number(item.total_price || qty * unitPrice);
@@ -929,7 +929,7 @@ const ServiceOrderManagement = () => {
                                                   </TableRow>
                                                 </TableHeader>
                                                 <TableBody>
-                                                  {serviceItems.map((item: any, idx: number) => {
+                                                  {serviceItems.map((item, idx: number) => {
                                                     const unitPrice = Number(item.unit_price || 0);
                                                     const qty = Number(item.quantity || 1);
                                                     const total = Number(item.total_price || qty * unitPrice);
@@ -965,7 +965,7 @@ const ServiceOrderManagement = () => {
                                                     </TableRow>
                                                   </TableHeader>
                                                   <TableBody>
-                                                    {materialItems.map((mat: any, idx: number) => {
+                                                    {materialItems.map((mat, idx: number) => {
                                                       const unitPrice = Number(mat.unit_price || 0);
                                                       const qty = Number(mat.quantity || 1);
                                                       const total = Number(mat.total_price || qty * unitPrice);

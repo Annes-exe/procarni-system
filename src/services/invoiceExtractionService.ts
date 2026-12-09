@@ -104,10 +104,57 @@ export function sanitizeJsonString(raw: string): string {
     .trim();
 }
 
+interface RawParsedItem {
+  descripcion?: unknown;
+  nombre?: unknown;
+  name?: unknown;
+  cantidad?: unknown;
+  qty?: unknown;
+  cant?: unknown;
+  unidad?: unknown;
+  unit?: unknown;
+  precio_unitario?: unknown;
+  unit_price?: unknown;
+  precio?: unknown;
+  price?: unknown;
+  precio_total?: unknown;
+  total_price?: unknown;
+  total?: unknown;
+  codigo_referencia?: unknown;
+  code?: unknown;
+}
+
+interface RawParsedInvoice {
+  documento?: {
+    tipo?: string | null;
+    numero_factura?: unknown;
+    fecha_emision?: string | null;
+    hora_emision?: string | null;
+  };
+  emisor?: {
+    razon_social?: unknown;
+    rif?: unknown;
+  };
+  cliente?: {
+    razon_social?: unknown;
+    identificacion_rif_ci?: unknown;
+  };
+  totales?: {
+    moneda_principal?: unknown;
+    subtotal_base_imponible?: unknown;
+    monto_iva?: unknown;
+    monto_igtf?: unknown;
+    total_general?: unknown;
+  };
+  items?: RawParsedItem[];
+  metodo_pago?: string | null;
+}
+
 /**
  * Normaliza y valida que los tipos numéricos sean float/number reales y no strings con comas
  */
-export function sanitizeParsedInvoice(data: any): ExtractedInvoiceSchema {
+export function sanitizeParsedInvoice(rawData: unknown): ExtractedInvoiceSchema {
+  const data = (rawData && typeof rawData === 'object' ? rawData : {}) as RawParsedInvoice;
   const parseNum = (val: unknown): number | null => {
     if (typeof val === 'number') return isNaN(val) ? null : val;
     if (typeof val === 'string') {
@@ -120,8 +167,8 @@ export function sanitizeParsedInvoice(data: any): ExtractedInvoiceSchema {
 
   const rawItems = Array.isArray(data?.items) ? data.items : [];
   const sanitizedItems = rawItems
-    .filter((it: any) => it && (it.descripcion || it.nombre || it.name))
-    .map((it: any) => ({
+    .filter((it): it is RawParsedItem => Boolean(it && (it.descripcion || it.nombre || it.name)))
+    .map((it) => ({
       descripcion: String(it.descripcion || it.nombre || it.name || '')
         .replace(/\((?:G|6|E|R|A|B)\)/gi, '')
         .trim(),
@@ -129,7 +176,7 @@ export function sanitizeParsedInvoice(data: any): ExtractedInvoiceSchema {
       unidad: String(it.unidad || it.unit || 'UND').toUpperCase().trim(),
       precio_unitario: parseNum(it.precio_unitario || it.unit_price || it.precio || it.price) || 0,
       precio_total: parseNum(it.precio_total || it.total_price || it.total) || null,
-      codigo_referencia: it.codigo_referencia || it.code || null,
+      codigo_referencia: it.codigo_referencia ? String(it.codigo_referencia) : it.code ? String(it.code) : null,
     }));
 
   return {
@@ -172,11 +219,12 @@ export function getGeminiApiKey(customApiKey?: string): string | undefined {
     if (stored && stored.trim() !== '') return stored.trim();
   }
 
-  if (typeof import.meta !== 'undefined' && (import.meta as any).env) {
+  if (typeof import.meta !== 'undefined' && import.meta.env) {
+    const env = import.meta.env as Record<string, string | undefined>;
     const viteKey =
-      (import.meta as any).env.VITE_GOOGLE_AI_API_KEY ||
-      (import.meta as any).env.VITE_GEMINI_API_KEY ||
-      (import.meta as any).env.VITE_GOOGLE_API_KEY;
+      env.VITE_GOOGLE_AI_API_KEY ||
+      env.VITE_GEMINI_API_KEY ||
+      env.VITE_GOOGLE_API_KEY;
     if (viteKey) return viteKey;
   }
 
@@ -263,7 +311,7 @@ export async function callGeminiApi(ocrText: string, apiKey: string): Promise<st
   console.log(`🤖 [Gemini IA] Modelos a probar en orden de prioridad:`, modelsToTry.slice(0, 5));
   console.log('📝 [Gemini IA] Fragmento de texto enviado:', ocrText.slice(0, 300) + (ocrText.length > 300 ? '...' : ''));
 
-  let lastError: any = null;
+  let lastError: Error | null = null;
 
   for (const model of modelsToTry) {
     const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${apiKey}`;
@@ -318,9 +366,10 @@ export async function callGeminiApi(ocrText: string, apiKey: string): Promise<st
       console.log(textOutput);
 
       return textOutput;
-    } catch (networkErr: any) {
-      console.warn(`⚠️ [Gemini IA] Fallo de red intentando ${model}:`, networkErr.message);
-      lastError = networkErr;
+    } catch (networkErr: unknown) {
+      const msg = networkErr instanceof Error ? networkErr.message : String(networkErr);
+      console.warn(`⚠️ [Gemini IA] Fallo de red intentando ${model}:`, msg);
+      lastError = networkErr instanceof Error ? networkErr : new Error(msg);
     }
   }
 
@@ -373,12 +422,12 @@ export async function extractStructuredInvoiceFromOcrText(
       rawOcrText: ocrText,
       executionTimeMs: Date.now() - startTime,
     };
-  } catch (error: any) {
+  } catch (error: unknown) {
     console.error('❌ [Gemini IA] Error durante la extracción semántica:', error);
     return {
       success: false,
       rawOcrText: ocrText,
-      error: error.message || 'Error durante la estructuración semántica con Gemini.',
+      error: error instanceof Error ? error.message : 'Error durante la estructuración semántica con Gemini.',
       executionTimeMs: Date.now() - startTime,
     };
   }
@@ -392,7 +441,7 @@ export async function extractStructuredInvoiceFromOcrText(
  * @returns InvoiceExtractionResult con los datos normalizados y listos para DB
  */
 export async function processInvoiceImage(
-  imageInput: any,
+  imageInput: Parameters<Awaited<ReturnType<typeof createWorker>>['recognize']>[0],
   customApiKey?: string
 ): Promise<InvoiceExtractionResult> {
   const startTime = Date.now();
@@ -421,11 +470,11 @@ export async function processInvoiceImage(
     // PASO B & C: Estructuración y Normalización con Gemini
     // ----------------------------------------------------
     return await extractStructuredInvoiceFromOcrText(rawText, customApiKey);
-  } catch (error: any) {
+  } catch (error: unknown) {
     console.error('[InvoiceExtractionService] Error:', error);
     return {
       success: false,
-      error: error.message || 'Error inesperado durante el procesamiento de la factura.',
+      error: error instanceof Error ? error.message : 'Error inesperado durante el procesamiento de la factura.',
       executionTimeMs: Date.now() - startTime,
     };
   }

@@ -94,8 +94,15 @@ const MaterialApproval = () => {
         .from('profiles')
         .select('id, first_name, last_name, username, email');
       if (error) return {};
+      interface ProfileNameRow {
+        id: string;
+        first_name?: string | null;
+        last_name?: string | null;
+        username?: string | null;
+        email?: string | null;
+      }
       const map: Record<string, string> = {};
-      data.forEach((p: any) => {
+      (data as ProfileNameRow[]).forEach((p) => {
         const name = [p.first_name, p.last_name].filter(Boolean).join(' ');
         map[p.id] = name || p.username || p.email || 'Usuario';
       });
@@ -138,7 +145,19 @@ const MaterialApproval = () => {
         .in('material_id', pendingMaterialIds);
 
       if (!poError && poItems) {
-        poItems.forEach((item: any) => {
+        interface PoItemOriginRow {
+          material_id?: string | null;
+          created_at: string;
+          purchase_orders?: {
+            id: string;
+            sequence_number?: number | null;
+            issue_date?: string | null;
+            created_at?: string | null;
+            status: string;
+            suppliers?: { name?: string | null } | null;
+          } | null;
+        }
+        (poItems as unknown as PoItemOriginRow[]).forEach((item) => {
           if (!item.material_id || !item.purchase_orders) return;
           const po = item.purchase_orders;
           if (!map[item.material_id]) {
@@ -182,7 +201,19 @@ const MaterialApproval = () => {
         .in('material_id', pendingMaterialIds);
 
       if (!qrError && qrItems) {
-        qrItems.forEach((item: any) => {
+        interface QrItemOriginRow {
+          material_id?: string | null;
+          created_at: string;
+          quote_requests?: {
+            id: string;
+            sequence_number?: number | null;
+            issue_date?: string | null;
+            created_at?: string | null;
+            status: string;
+            suppliers?: { name?: string | null } | null;
+          } | null;
+        }
+        (qrItems as unknown as QrItemOriginRow[]).forEach((item) => {
           if (!item.material_id || !item.quote_requests) return;
           const qr = item.quote_requests;
           if (!map[item.material_id]) {
@@ -330,12 +361,12 @@ const MaterialApproval = () => {
       if (error) throw error;
       return data;
     },
-    onSuccess: (data: any) => {
+    onSuccess: (data: { name?: string | null }) => {
       showSuccess(`Material "${data.name}" aprobado y activado con éxito.`);
       queryClient.invalidateQueries({ queryKey: ['pending_materials'] });
       queryClient.invalidateQueries({ queryKey: ['materials'] });
     },
-    onError: (err: any) => {
+    onError: (err: unknown) => {
       console.error('[Approve Material Error]:', err);
       showError('Error al aprobar el material.');
     }
@@ -363,7 +394,7 @@ const MaterialApproval = () => {
       setSelectedParentName('');
       queryClient.invalidateQueries({ queryKey: ['pending_materials'] });
       queryClient.invalidateQueries({ queryKey: ['materials'] });
-    } catch (err: any) {
+    } catch (err: unknown) {
       console.error('[Link to Master Error]:', err);
       showError('Error al vincular el material.');
     } finally {
@@ -419,7 +450,7 @@ const MaterialApproval = () => {
                   </SelectTrigger>
                   <SelectContent>
                     <SelectItem value="all">Todas las categorías</SelectItem>
-                    {categories.map((cat: any) => (
+                    {categories.map((cat: { id: string; name: string }) => (
                       <SelectItem key={cat.id} value={cat.name}>{cat.name}</SelectItem>
                     ))}
                   </SelectContent>
@@ -708,7 +739,7 @@ const MaterialApproval = () => {
                     return [];
                   }
 
-                  return (data || []).map((m: any) => ({
+                  return ((data || []) as Array<{ id: string; name: string; code?: string | null; is_suggested?: boolean }>).map((m) => ({
                     id: m.id,
                     name: `${m.name} - ${m.code || 'Sin código'}`,
                     group: m.is_suggested ? '⭐ Sugeridos (Similitud Trigrama)' : 'Otros Patrones de Oro'

@@ -10,6 +10,8 @@ import { showError, showSuccess, showSupplierAlert, dismissToast } from '@/utils
 import { searchSuppliers, searchCompanies, searchMaterialsBySupplier, getSupplierDetails, updateQuoteRequestStatus, getAllUnits, createSupplierMaterialRelation, searchMaterials } from '@/integrations/supabase/data';
 import { purchaseOrderService } from '@/services/purchaseOrderService';
 import { purchaseReminderService } from '@/integrations/supabase/services/purchaseReminderService';
+import { UnitOfMeasure } from '@/integrations/supabase/services/unitService';
+import { Material, PurchaseOrderItem, PurchaseReminderItem } from '@/integrations/supabase/types';
 
 
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
@@ -133,7 +135,7 @@ const GeneratePurchaseOrder = () => {
             tax_rate: 0.16,
             is_exempt: isExempt,
             unit: item.unit || (units[0]?.name || ''),
-            unit_id: unitId || (units.find((u: any) => u.name === item.unit)?.id || undefined),
+            unit_id: unitId || ((units as UnitOfMeasure[]).find((u) => u.name === item.unit)?.id || undefined),
             description: item.description || '',
             sales_percentage: 0,
             discount_percentage: 0,
@@ -181,16 +183,33 @@ const GeneratePurchaseOrder = () => {
       // 3. Handle PO Duplication
       else if (duplicateFrom) {
         try {
-          const order = await purchaseOrderService.getById(duplicateFrom) as any;
+          interface DuplicatedOrderTemplate {
+            company_id?: string | null;
+            company?: { id?: string; name?: string } | null;
+            companies?: { name?: string } | null;
+            supplier_id?: string | null;
+            supplier?: { id?: string; name?: string } | null;
+            suppliers?: { name?: string } | null;
+            currency?: 'VES' | 'USD' | 'EUR';
+            base_currency?: 'USD' | 'EUR';
+            exchange_rate?: number | null;
+            payment_terms?: 'Contado' | 'Crédito' | 'Otro';
+            custom_payment_terms?: string | null;
+            credit_days?: number | null;
+            sequence_number?: number | null;
+            id: string;
+            purchase_order_items?: Array<Partial<PurchaseOrderItem> & { materials?: { name?: string | null } | null }>;
+          }
+          const order = (await purchaseOrderService.getById(duplicateFrom)) as unknown as DuplicatedOrderTemplate | null;
           if (order) {
             setCompanyId(order.company_id || order.company?.id || '');
             setCompanyName(order.companies?.name || order.company?.name || '');
             setSupplierId(order.supplier_id || order.supplier?.id || '');
             setSupplierName(order.suppliers?.name || order.supplier?.name || '');
-            setCurrency(order.currency as any);
-            setBaseCurrency((order.base_currency as any) || (order.currency === 'EUR' ? 'EUR' : 'USD'));
+            setCurrency(order.currency || 'VES');
+            setBaseCurrency(order.base_currency || (order.currency === 'EUR' ? 'EUR' : 'USD'));
             setExchangeRate(order.exchange_rate || undefined);
-            setPaymentTerms(order.payment_terms as any || 'Contado');
+            setPaymentTerms(order.payment_terms || 'Contado');
             setCustomPaymentTerms(order.custom_payment_terms || '');
             setCreditDays(order.credit_days || 0);
             setObservations(`Duplicado de Orden de Compra: ${order.sequence_number || order.id.substring(0, 8)}`);
@@ -198,13 +217,13 @@ const GeneratePurchaseOrder = () => {
             clearCart();
 
             if (order.purchase_order_items && order.purchase_order_items.length > 0) {
-              order.purchase_order_items.forEach((item: any) => {
+              order.purchase_order_items.forEach((item) => {
                 addItem({
                   material_id: item.material_id || undefined,
                   material_name: item.material_name || item.materials?.name || 'Material sin nombre',
                   supplier_code: item.supplier_code || '',
-                  quantity: item.quantity,
-                  unit_price: item.unit_price,
+                  quantity: item.quantity || 0,
+                  unit_price: item.unit_price || 0,
                   tax_rate: item.tax_rate ?? 0.16,
                   is_exempt: !!item.is_exempt,
                   unit: item.unit || (units[0]?.name || ''),
@@ -235,7 +254,16 @@ const GeneratePurchaseOrder = () => {
 
         clearCart();
 
-        location.state.suggestedItems.forEach((item: any) => {
+        interface SuggestedOrderItem {
+          material_id?: string;
+          material_name?: string;
+          unit_id?: string;
+          unit?: string;
+          quantity?: number;
+          unit_price?: number;
+          is_exempt?: boolean;
+        }
+        (location.state.suggestedItems as SuggestedOrderItem[]).forEach((item) => {
           addItem({
             material_id: item.material_id,
             material_name: item.material_name,
@@ -270,8 +298,8 @@ const GeneratePurchaseOrder = () => {
         clearCart();
 
         if (Array.isArray(reminder.items) && reminder.items.length > 0) {
-          reminder.items.forEach((item: any) => {
-            const unitObj = units.find((u: any) => u.id === item.unit_id || u.name?.toLowerCase() === item.unit_name?.toLowerCase());
+          reminder.items.forEach((item: PurchaseReminderItem) => {
+            const unitObj = (units as UnitOfMeasure[]).find((u) => u.id === item.unit_id || u.name?.toLowerCase() === item.unit_name?.toLowerCase());
             addItem({
               material_id: item.material_id || undefined,
               material_name: item.material_name || reminder.title,
@@ -350,7 +378,7 @@ const GeneratePurchaseOrder = () => {
         if (!matId && matName) {
           try {
             const found = await searchMaterials(matName);
-            const exact = found.find((m: any) => m.name.toLowerCase() === matName.toLowerCase()) || found[0];
+            const exact = found.find((m) => m.name.toLowerCase() === matName.toLowerCase()) || found[0];
             if (exact) {
               matId = exact.id;
               matName = exact.name;
@@ -363,7 +391,7 @@ const GeneratePurchaseOrder = () => {
           }
         }
 
-        const matchedUnit = units.find((u: any) => u.id === matUnitId);
+        const matchedUnit = (units as UnitOfMeasure[]).find((u) => u.id === matUnitId);
         addItem({
           material_id: matId,
           material_name: matName,
@@ -410,9 +438,8 @@ const GeneratePurchaseOrder = () => {
     }
   }, [supplierDetails]);
 
-  const handleMaterialSelect = (index: number, material: any) => {
-    const validUnits = units.filter((u: any) => material.category ? true : true);
-    const matchedUnit = units.find((u: any) => u.id === material.unit_id || u.name?.toUpperCase() === material.unit?.toUpperCase());
+  const handleMaterialSelect = (index: number, material: Partial<Material> & { id: string; name: string; specification?: string }) => {
+    const matchedUnit = (units as UnitOfMeasure[]).find((u) => u.id === material.unit_id || u.name?.toUpperCase() === material.unit?.toUpperCase());
 
     updateItem(index, {
       material_id: material.id,
@@ -442,7 +469,7 @@ const GeneratePurchaseOrder = () => {
     });
   };
 
-  const handleItemChange = (index: number, field: keyof typeof items[0], value: any) => {
+  const handleItemChange = (index: number, field: keyof typeof items[0], value: typeof items[0][keyof typeof items[0]]) => {
     updateItem(index, { [field]: value });
   };
 
@@ -493,7 +520,7 @@ const GeneratePurchaseOrder = () => {
     clearCart();
   };
 
-  const handleMaterialCreated = (material: any) => {
+  const handleMaterialCreated = (_material: Material) => {
     // Optionally trigger a refresh or select the new material
     // For now, simpler to just let them search it or if we knew which row triggered it, auto-fill.
   };
@@ -609,7 +636,10 @@ const GeneratePurchaseOrder = () => {
       service_order_id: serviceOrderId || null,
     };
 
-    const createdOrder = await purchaseOrderService.create(orderData as any, items as any);
+    const createdOrder = await purchaseOrderService.create(
+      orderData as unknown as Parameters<typeof purchaseOrderService.create>[0],
+      items as unknown as Parameters<typeof purchaseOrderService.create>[1]
+    );
 
     if (createdOrder) {
       // Auto-associate any new materials with the supplier in the background

@@ -111,7 +111,7 @@ const GenerateQuoteRequest = () => {
         if (!matId && matName) {
           try {
             const found = await searchMaterials(matName);
-            const exact = found.find((m: any) => m.name.toLowerCase() === matName.toLowerCase()) || found[0];
+            const exact = found.find((m) => m.name.toLowerCase() === matName.toLowerCase()) || found[0];
             if (exact) {
               matId = exact.id;
               matName = exact.name;
@@ -168,11 +168,11 @@ const GenerateQuoteRequest = () => {
         const supplierMap = new Map();
         
         // Add suppliers that supply the material (without price yet)
-        allRelations.flat().forEach((rel: any) => {
+        (allRelations.flat() as Array<{ id?: string; name?: string }>).forEach((rel) => {
           if (rel && rel.id) {
              supplierMap.set(rel.id, {
                id: rel.id,
-               name: rel.name,
+               name: rel.name || '',
                lastPrice: null,
                currency: null,
                isPurchase: false
@@ -181,14 +181,20 @@ const GenerateQuoteRequest = () => {
         });
         
         // Add/Overwrite with actual purchase history that have prices
-        allPurchases.flat().forEach((poItem: any) => {
+        (allPurchases.flat() as Array<{
+          unit_price?: number;
+          purchase_orders?: {
+            currency?: string;
+            suppliers?: { id?: string; name?: string } | null;
+          } | null;
+        }>).forEach((poItem) => {
           const order = poItem.purchase_orders;
-          if (order && order.suppliers) {
+          if (order && order.suppliers && order.suppliers.id) {
             const current = supplierMap.get(order.suppliers.id);
             if (!current || !current.isPurchase) {
               supplierMap.set(order.suppliers.id, {
                  id: order.suppliers.id,
-                 name: order.suppliers.name,
+                 name: order.suppliers.name || '',
                  lastPrice: poItem.unit_price,
                  currency: order.currency,
                  isPurchase: true
@@ -207,7 +213,7 @@ const GenerateQuoteRequest = () => {
 
 
 
-  const handleItemChange = (index: number, field: keyof QuoteRequestItemForm, value: any) => {
+  const handleItemChange = (index: number, field: keyof QuoteRequestItemForm, value: QuoteRequestItemForm[keyof QuoteRequestItemForm]) => {
     setItems((prevItems) =>
       prevItems.map((item, i) => (i === index ? { ...item, [field]: value } : item))
     );
@@ -361,7 +367,10 @@ const GenerateQuoteRequest = () => {
       const createdRequests = await Promise.all(
         selectedSuppliers.map(async (supplier) => {
           const orderData = { ...baseOrderData, supplier_id: supplier.id };
-          const request = await quoteRequestService.create(orderData, formattedItems as any);
+          const request = await quoteRequestService.create(
+            orderData,
+            formattedItems as unknown as Parameters<typeof quoteRequestService.create>[1]
+          );
           return { supplier, request };
         })
       );
@@ -472,7 +481,7 @@ const GenerateQuoteRequest = () => {
         navigate('/quote-request-management');
       }
 
-    } catch (error: any) {
+    } catch (error: unknown) {
       console.error('Error creating quote request:', error);
       showError(error.message || 'Error al crear las solicitudes.');
     } finally {

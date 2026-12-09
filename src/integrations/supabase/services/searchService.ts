@@ -66,8 +66,8 @@ export const searchService = {
                     .limit(2);
 
                 if (qrItems) {
-                    qrItems.forEach((item: any) => {
-                        if (item.quote_requests && !results.some(r => r.id === item.quote_requests.id)) {
+                    (qrItems as unknown as Array<{ quote_requests?: { id: string; suppliers?: { name?: string | null } | null } | null }>).forEach((item) => {
+                        if (item.quote_requests && !results.some(r => r.id === item.quote_requests?.id)) {
                             results.push({
                                 id: item.quote_requests.id,
                                 title: `SC vinculada a material`,
@@ -87,8 +87,8 @@ export const searchService = {
                     .limit(2);
 
                 if (poItems) {
-                    poItems.forEach((item: any) => {
-                        if (item.purchase_orders && !results.some(r => r.id === item.purchase_orders.id)) {
+                    (poItems as unknown as Array<{ purchase_orders?: { id: string; sequence_number?: number | null; suppliers?: { name?: string | null } | null } | null }>).forEach((item) => {
+                        if (item.purchase_orders && !results.some(r => r.id === item.purchase_orders?.id)) {
                             results.push({
                                 id: item.purchase_orders.id,
                                 title: `OC vinculada a material`,
@@ -108,8 +108,8 @@ export const searchService = {
                     .limit(2);
 
                 if (soMaterials) {
-                    soMaterials.forEach((item: any) => {
-                        if (item.service_orders && !results.some(r => r.id === item.service_orders.id)) {
+                    (soMaterials as unknown as Array<{ service_orders?: { id: string; sequence_number?: number | null; equipment_name?: string | null } | null }>).forEach((item) => {
+                        if (item.service_orders && !results.some(r => r.id === item.service_orders?.id)) {
                             results.push({
                                 id: item.service_orders.id,
                                 title: `OS vinculada a material`,
@@ -131,8 +131,8 @@ export const searchService = {
                         .limit(2);
 
                     if (qrItemsDesc) {
-                        qrItemsDesc.forEach((item: any) => {
-                            if (item.quote_requests && !results.some(r => r.id === item.quote_requests.id)) {
+                        (qrItemsDesc as unknown as Array<{ quote_requests?: { id: string; suppliers?: { name?: string | null } | null } | null }>).forEach((item) => {
+                            if (item.quote_requests && !results.some(r => r.id === item.quote_requests?.id)) {
                                 results.push({
                                     id: item.quote_requests.id,
                                     title: `SC con ítem: "${query}"`,
@@ -152,8 +152,8 @@ export const searchService = {
                         .limit(2);
 
                     if (poItemsDesc) {
-                        poItemsDesc.forEach((item: any) => {
-                            if (item.purchase_orders && !results.some(r => r.id === item.purchase_orders.id)) {
+                        (poItemsDesc as unknown as Array<{ purchase_orders?: { id: string; sequence_number?: number | null; suppliers?: { name?: string | null } | null } | null }>).forEach((item) => {
+                            if (item.purchase_orders && !results.some(r => r.id === item.purchase_orders?.id)) {
                                 results.push({
                                     id: item.purchase_orders.id,
                                     title: `OC con ítem: "${query}"`,
@@ -173,8 +173,8 @@ export const searchService = {
                         .limit(2);
 
                     if (soItemsDesc) {
-                        soItemsDesc.forEach((item: any) => {
-                            if (item.service_orders && !results.some(r => r.id === item.service_orders.id)) {
+                        (soItemsDesc as unknown as Array<{ service_orders?: { id: string; sequence_number?: number | null; equipment_name?: string | null } | null }>).forEach((item) => {
+                            if (item.service_orders && !results.some(r => r.id === item.service_orders?.id)) {
                                 results.push({
                                     id: item.service_orders.id,
                                     title: `OS con servicio: "${query}"`,
@@ -190,7 +190,8 @@ export const searchService = {
 
             // 3. Search Purchase Orders
             const isNumeric = !isNaN(Number(query)) && query.length > 0;
-            let poResults: any[] = [];
+            interface PoSearchRow { id: string; sequence_number?: number | null; suppliers?: { name?: string | null } | null }
+            let poResults: PoSearchRow[] = [];
 
             if (isNumeric) {
                 const numQuery = Number(query);
@@ -199,7 +200,7 @@ export const searchService = {
                     .select('id, sequence_number, suppliers(name)')
                     .eq('sequence_number', numQuery)
                     .limit(5);
-                if (data) poResults = data;
+                if (data) poResults = data as unknown as PoSearchRow[];
             } else if (query.length >= 3) {
                 // Search POs by supplier name with inner join to enforce filtering
                 const { data } = await supabase
@@ -207,11 +208,11 @@ export const searchService = {
                     .select('id, sequence_number, suppliers!inner(name)')
                     .ilike('suppliers.name', searchTerm)
                     .limit(5);
-                if (data) poResults = data;
+                if (data) poResults = data as unknown as PoSearchRow[];
             }
 
             if (poResults.length > 0) {
-                poResults.forEach((po: any) => {
+                poResults.forEach((po) => {
                     if (!results.some(r => r.id === po.id)) {
                         results.push({
                             id: po.id,
@@ -225,7 +226,8 @@ export const searchService = {
             }
 
             // 4. Search Service Orders (by sequence or equipment/supplier)
-            let soResults: any[] = [];
+            interface SoSearchRow { id: string; sequence_number?: number | null; equipment_name?: string | null; service_type?: string | null; suppliers?: { name?: string | null } | null }
+            let soResults: SoSearchRow[] = [];
 
             if (isNumeric) {
                 const numQuery = Number(query);
@@ -234,7 +236,7 @@ export const searchService = {
                     .select('id, sequence_number, equipment_name, service_type, suppliers(name)')
                     .eq('sequence_number', numQuery)
                     .limit(5);
-                if (data) soResults = data;
+                if (data) soResults = data as unknown as SoSearchRow[];
             } else if (query.length >= 3) {
                 // Query 1: search by own fields (equipment_name, service_type)
                 const { data: soByFields } = await supabase
@@ -252,13 +254,13 @@ export const searchService = {
 
                 // Merge deduplicating by id
                 const seen = new Set<string>();
-                for (const row of [...(soByFields ?? []), ...(soBySupplier ?? [])]) {
+                for (const row of [...((soByFields ?? []) as unknown as SoSearchRow[]), ...((soBySupplier ?? []) as unknown as SoSearchRow[])]) {
                     if (!seen.has(row.id)) { seen.add(row.id); soResults.push(row); }
                 }
             }
 
             if (soResults.length > 0) {
-                soResults.forEach((so: any) => {
+                soResults.forEach((so) => {
                     if (!results.some(r => r.id === so.id)) {
                         results.push({
                             id: so.id,
@@ -281,7 +283,7 @@ export const searchService = {
                     .limit(5);
 
                 if (qrs) {
-                    qrs.forEach((qr: any) => {
+                    (qrs as unknown as Array<{ id: string; suppliers?: { name?: string | null } | null }>).forEach((qr) => {
                         if (!results.some(r => r.id === qr.id)) {
                             results.push({
                                 id: qr.id,

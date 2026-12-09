@@ -10,7 +10,14 @@ import { useQuery } from '@tanstack/react-query';
 import { searchMaterialsBySupplier, searchMaterials, getAllUnits } from '@/integrations/supabase/data';
 import { ClipboardPaste, FileSpreadsheet, Check, Trash2, HelpCircle, Loader2, ShoppingCart, ArrowRight, Search, ChevronsUpDown, Star, Sparkles } from 'lucide-react';
 import { UnitOfMeasure } from '@/integrations/supabase/services/unitService';
+import { Material } from '@/integrations/supabase/types';
 import { BatchItemForm, filterUnitsForCategory } from './MaterialCatalogBatchModal';
+
+type CatalogMaterialItem = Material & {
+  isSupplierAssociated?: boolean;
+  last_price?: number;
+  estimated_price?: number;
+};
 
 interface ClipboardImportModalProps {
   isOpen: boolean;
@@ -29,7 +36,7 @@ interface ParsedLine {
   quantity: number;
   unitName: string;
   unitPrice: number;
-  matchedMaterial: any | null;
+  matchedMaterial: CatalogMaterialItem | null;
   status: 'matched' | 'partial' | 'unmatched';
 }
 
@@ -53,9 +60,9 @@ const normalizeText = (str: string) => {
 
 // Searchable Combobox for selecting material in each row with accent-insensitive multi-word search
 const SearchableMaterialSelect: React.FC<{
-  selectedMaterial: any | null;
-  onSelect: (material: any) => void;
-  availableMaterials: any[];
+  selectedMaterial: CatalogMaterialItem | null;
+  onSelect: (material: CatalogMaterialItem) => void;
+  availableMaterials: CatalogMaterialItem[];
   placeholder?: string;
   isMatched: boolean;
 }> = ({ selectedMaterial, onSelect, availableMaterials, placeholder = "Buscar material...", isMatched }) => {
@@ -67,7 +74,7 @@ const SearchableMaterialSelect: React.FC<{
     let list = availableMaterials;
 
     if (categoryFilter !== 'ALL') {
-      list = list.filter((m: any) => m.category && m.category.toUpperCase() === categoryFilter.toUpperCase());
+      list = list.filter((m) => m.category && m.category.toUpperCase() === categoryFilter.toUpperCase());
     }
 
     if (!search.trim()) {
@@ -77,7 +84,7 @@ const SearchableMaterialSelect: React.FC<{
     const queryNormalized = normalizeText(search);
     const words = queryNormalized.split(/\s+/).filter(Boolean);
 
-    const matches = list.filter((m: any) => {
+    const matches = list.filter((m) => {
       const normName = normalizeText(m.name || '');
       const normCode = normalizeText(m.code || '');
       const normCategory = normalizeText(m.category || '');
@@ -96,10 +103,10 @@ const SearchableMaterialSelect: React.FC<{
 
   // Split into suggested/associated vs others
   const { associatedList, othersList } = useMemo(() => {
-    const assoc: any[] = [];
-    const others: any[] = [];
+    const assoc: CatalogMaterialItem[] = [];
+    const others: CatalogMaterialItem[] = [];
 
-    filtered.forEach((m: any) => {
+    filtered.forEach((m) => {
       if (m.isSupplierAssociated) {
         assoc.push(m);
       } else {
@@ -201,7 +208,7 @@ const SearchableMaterialSelect: React.FC<{
                     <Star className="h-3 w-3 fill-emerald-600 text-emerald-600" />
                     Asociados a este Proveedor ({associatedList.length})
                   </div>
-                  {associatedList.map((mat: any) => {
+                  {associatedList.map((mat) => {
                     const isSelected = selectedMaterial?.id === mat.id;
                     return (
                       <div
@@ -239,7 +246,7 @@ const SearchableMaterialSelect: React.FC<{
                       Otros Materiales del Catálogo ({othersList.length})
                     </div>
                   )}
-                  {othersList.map((mat: any) => {
+                  {othersList.map((mat) => {
                     const isSelected = selectedMaterial?.id === mat.id;
                     return (
                       <div
@@ -325,17 +332,17 @@ const ClipboardImportModal: React.FC<ClipboardImportModalProps> = ({
 
   // Combine and deduplicate materials list
   const combinedAvailableMaterials = useMemo(() => {
-    const map = new Map<string, any>();
+    const map = new Map<string, CatalogMaterialItem>();
 
     // 1. Add supplier materials first (marked as associated)
-    supplierMaterials.forEach((m: any) => {
+    (supplierMaterials as CatalogMaterialItem[]).forEach((m) => {
       if (m && m.id) {
         map.set(m.id, { ...m, isSupplierAssociated: true });
       }
     });
 
     // 2. Add all general catalog materials
-    allMaterials.forEach((m: any) => {
+    (allMaterials as CatalogMaterialItem[]).forEach((m) => {
       if (m && m.id) {
         const existing = map.get(m.id);
         if (!existing) {
@@ -358,7 +365,7 @@ const ClipboardImportModal: React.FC<ClipboardImportModalProps> = ({
       .filter(l => l.length > 0);
 
     const catalog = combinedAvailableMaterials;
-    const supplierIds = new Set(supplierMaterials.map((m: any) => m.id));
+    const supplierIds = new Set((supplierMaterials as CatalogMaterialItem[]).map((m) => m.id));
 
     const results: ParsedLine[] = lines.map((line, idx) => {
       let cleaned = line;
@@ -439,13 +446,13 @@ const ClipboardImportModal: React.FC<ClipboardImportModalProps> = ({
 
       // 3. Find Best Matching Material from Catalog
       const normalizedQuery = normalizeText(rawMaterial);
-      let bestMatch: any = null;
+      let bestMatch: CatalogMaterialItem | null = null;
       let highestScore = 0;
 
       if (normalizedQuery) {
         const queryWords = normalizedQuery.split(/\s+/).filter(w => w.length > 1);
 
-        catalog.forEach((mat: any) => {
+        catalog.forEach((mat) => {
           const normName = normalizeText(mat.name || '');
           const normCode = normalizeText(mat.code || '');
           let score = 0;
@@ -527,7 +534,7 @@ const ClipboardImportModal: React.FC<ClipboardImportModalProps> = ({
     );
   };
 
-  const handleSelectMaterialForLine = (lineId: string, material: any) => {
+  const handleSelectMaterialForLine = (lineId: string, material: CatalogMaterialItem | null) => {
     if (material) {
       setParsedLines(prev =>
         prev.map(l => {

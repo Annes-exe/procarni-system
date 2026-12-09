@@ -65,9 +65,111 @@ import {
 
 import { useNavigate, useSearchParams } from 'react-router-dom';
 
+// --- Analytics Types ---
+
+interface AnalyticsMaterial {
+    id: string;
+    name: string;
+    code?: string | null;
+    category?: string | null;
+    status?: string | null;
+    unit?: string | null;
+    search_aliases?: string[] | string | null;
+}
+
+interface AnalyticsSupplier {
+    id: string;
+    name: string;
+}
+
+interface AnalyticsDateRange {
+    from?: Date;
+    to?: Date;
+}
+
+interface AnalyticsPurchaseItem {
+    id: string;
+    order_id?: string;
+    material_id?: string | null;
+    material_name?: string | null;
+    unit_id?: string | null;
+    unit?: string | null;
+    quantity: number;
+    unit_price: number;
+    created_at: string;
+    materials?: AnalyticsMaterial | null;
+    units_of_measure?: { name?: string | null } | null;
+    purchase_orders: {
+        id: string;
+        sequence_number?: number | null;
+        currency: string;
+        status: string;
+        issue_date?: string | null;
+        created_at: string;
+        suppliers?: { name?: string | null } | null;
+    };
+}
+
+interface AnalyticsPriceHistoryItem {
+    recorded_at: string;
+    unit_price: number;
+    currency?: string | null;
+    unit?: string | null;
+    purchase_order_id?: string | null;
+    units_of_measure?: { name?: string | null } | null;
+    materials?: { name?: string | null; unit?: string | null } | null;
+    suppliers?: { name?: string | null } | null;
+}
+
+interface PriceSpikeItem {
+    materialId: string;
+    name: string;
+    changePercent: number;
+    latestPrice: number;
+    prevPrice: number;
+    orderId?: string | null;
+    date?: string | null;
+}
+
+interface PriceVariationRow {
+    material: string;
+    currentPrice: number;
+    previousPrice: number;
+    change: number;
+    percent: number;
+    date: string;
+    supplier?: string | null;
+    isNew?: boolean;
+    orderId?: string | null;
+}
+
+interface TopSupplierEntry {
+    name: string;
+    value: number;
+    orderCount: number;
+    lastDate: string | null;
+    lastOrderId: string | null;
+}
+
+interface KpiCardProps {
+    title: string;
+    value: string | number;
+    prefix?: string;
+    isCurrency?: boolean;
+    icon: React.ReactNode;
+    colorClass?: string;
+}
+
+interface CustomTooltipProps {
+    active?: boolean;
+    payload?: Array<{ value: number }>;
+    label?: string;
+    currency: string;
+}
+
 // --- Sub-components (Defined before main component) ---
 
-const KpiCard = ({ title, value, prefix = '', isCurrency = true, icon, colorClass }: any) => {
+const KpiCard = ({ title, value, prefix = '', isCurrency = true, icon, colorClass }: KpiCardProps) => {
     return (
         <Card className="bg-white/90 backdrop-blur-xl border border-slate-100/90 shadow-lg shadow-slate-200/40 ring-1 ring-white rounded-3xl p-5 hover:shadow-xl transition-all duration-200">
             <CardHeader className="flex flex-row items-center justify-between space-y-0 p-0 pb-2">
@@ -87,7 +189,7 @@ const KpiCard = ({ title, value, prefix = '', isCurrency = true, icon, colorClas
     );
 };
 
-const CustomTooltip = ({ active, payload, label, currency }: any) => {
+const CustomTooltip = ({ active, payload, label, currency }: CustomTooltipProps) => {
     if (active && payload && payload.length) {
         return (
             <div className="bg-white/90 backdrop-blur-md p-3 border border-gray-200 rounded-lg shadow-lg">
@@ -102,7 +204,7 @@ const CustomTooltip = ({ active, payload, label, currency }: any) => {
 };
 
 // Price Variation Component (Complex logic separated)
-const PriceVariationTab = ({ materials, currency, dateRange, selectedSupplierId, selectedMaterialIds, setSelectedMaterialIds, filteredData, hasActiveSearch, globalSearchQuery }: { materials: any[], currency: string, dateRange: any, selectedSupplierId: string, selectedMaterialIds: string[], setSelectedMaterialIds: React.Dispatch<React.SetStateAction<string[]>>, filteredData: any[], hasActiveSearch?: boolean, globalSearchQuery?: string }) => {
+const PriceVariationTab = ({ materials, currency, dateRange, selectedSupplierId, selectedMaterialIds, setSelectedMaterialIds, filteredData, hasActiveSearch, globalSearchQuery }: { materials: AnalyticsMaterial[], currency: string, dateRange: AnalyticsDateRange, selectedSupplierId: string, selectedMaterialIds: string[], setSelectedMaterialIds: React.Dispatch<React.SetStateAction<string[]>>, filteredData: AnalyticsPurchaseItem[], hasActiveSearch?: boolean, globalSearchQuery?: string }) => {
     const navigate = useNavigate();
     const isMobile = useIsMobile();
     const [localNames, setLocalNames] = useState<Record<string, string>>({});
@@ -111,7 +213,7 @@ const PriceVariationTab = ({ materials, currency, dateRange, selectedSupplierId,
 
     const categories = useMemo(() => {
         const cats = new Set<string>();
-        materials.forEach((m: any) => {
+        materials.forEach((m) => {
             if (m.category) {
                 cats.add(m.category.trim());
             }
@@ -136,8 +238,8 @@ const PriceVariationTab = ({ materials, currency, dateRange, selectedSupplierId,
         // Always ensure currently selected materials are in the checklist so they can be deselected
         selectedMaterialIds.forEach(id => {
             if (!list.some(m => m.id === id)) {
-                const name = localNames[id] || materials.find((m: any) => m.id === id)?.name || 'Material';
-                const foundMat = materials.find((m: any) => m.id === id);
+                const name = localNames[id] || materials.find((m) => m.id === id)?.name || 'Material';
+                const foundMat = materials.find((m) => m.id === id);
                 list.push({ 
                     id, 
                     name, 
@@ -163,8 +265,8 @@ const PriceVariationTab = ({ materials, currency, dateRange, selectedSupplierId,
     const priceSpikes = useMemo(() => {
         // Group by material_id AND unit_id (or unit_name)
         // Key format: `${materialId}_${unitId}`
-        const matUnitHistory: Record<string, any[]> = {};
-        filteredData.forEach((item: any) => {
+        const matUnitHistory: Record<string, AnalyticsPurchaseItem[]> = {};
+        filteredData.forEach((item) => {
             const matId = item.material_id;
             if (!matId) return;
             const unitKey = item.unit_id || item.units_of_measure?.name || 'default';
@@ -173,10 +275,10 @@ const PriceVariationTab = ({ materials, currency, dateRange, selectedSupplierId,
             matUnitHistory[key].push(item);
         });
 
-        const spikes: any[] = [];
+        const spikes: PriceSpikeItem[] = [];
         Object.entries(matUnitHistory).forEach(([key, items]) => {
             const [matId] = key.split('_');
-            const sorted = items.sort((a: any, b: any) => {
+            const sorted = items.sort((a, b) => {
                 const dateA = a.purchase_orders?.issue_date ? new Date(a.purchase_orders.issue_date + 'T12:00:00') : new Date(a.purchase_orders?.created_at || a.created_at);
                 const dateB = b.purchase_orders?.issue_date ? new Date(b.purchase_orders.issue_date + 'T12:00:00') : new Date(b.purchase_orders?.created_at || b.created_at);
                 return dateB.getTime() - dateA.getTime();
@@ -234,10 +336,10 @@ const PriceVariationTab = ({ materials, currency, dateRange, selectedSupplierId,
     const chartSeries = useMemo(() => {
         if (!priceHistory || priceHistory.length === 0) return [];
         const series = new Set<string>();
-        priceHistory.forEach((historyList: any[], index) => {
-            const requestedMatName = materials.find((m: any) => m.id === selectedMaterialIds[index])?.name || 'Material';
+        (priceHistory as AnalyticsPriceHistoryItem[][]).forEach((historyList, index) => {
+            const requestedMatName = materials.find((m) => m.id === selectedMaterialIds[index])?.name || 'Material';
             
-            historyList.forEach((item: any) => {
+            historyList.forEach((item) => {
                 if (item.currency !== currency) return;
                 const unit = item.units_of_measure?.name || item.unit || item.materials?.unit || 'Und';
                 series.add(`${requestedMatName} (${unit})`);
@@ -248,12 +350,13 @@ const PriceVariationTab = ({ materials, currency, dateRange, selectedSupplierId,
 
     const chartData = useMemo(() => {
         if (!priceHistory || priceHistory.length === 0) return [];
-        const dateMap: Record<string, any> = {};
+        type ChartPoint = { date: string; [seriesKey: string]: string | number };
+        const dateMap: Record<string, ChartPoint> = {};
 
-        priceHistory.forEach((historyList: any[], index) => {
-            const requestedMatName = materials.find((m: any) => m.id === selectedMaterialIds[index])?.name || 'Material';
+        (priceHistory as AnalyticsPriceHistoryItem[][]).forEach((historyList, index) => {
+            const requestedMatName = materials.find((m) => m.id === selectedMaterialIds[index])?.name || 'Material';
             
-            historyList.forEach((item: any) => {
+            historyList.forEach((item) => {
                 if (item.currency !== currency) return;
                 const unit = item.units_of_measure?.name || item.unit || item.materials?.unit || 'Und';
                 const seriesKey = `${requestedMatName} (${unit})`;
@@ -264,7 +367,7 @@ const PriceVariationTab = ({ materials, currency, dateRange, selectedSupplierId,
             });
         });
         // Sort by ISO timestamp string
-        return Object.values(dateMap).sort((a: any, b: any) => new Date(a.date).getTime() - new Date(b.date).getTime());
+        return Object.values(dateMap).sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime());
     }, [priceHistory, currency, materials, selectedMaterialIds]);
 
     // Calculate Variation Data for Table
@@ -272,15 +375,15 @@ const PriceVariationTab = ({ materials, currency, dateRange, selectedSupplierId,
         if (!priceHistory || priceHistory.length === 0) return [];
         
         // Group all history by seriesKey
-        const seriesHistory: Record<string, any[]> = {};
+        const seriesHistory: Record<string, AnalyticsPriceHistoryItem[]> = {};
         
-        priceHistory.forEach((historyList: any[], index) => {
+        (priceHistory as AnalyticsPriceHistoryItem[][]).forEach((historyList, index) => {
             const matId = selectedMaterialIds[index];
-            const m = materials.find((mat: any) => mat.id === matId);
+            const m = materials.find((mat) => mat.id === matId);
             // Fallback: Use localNames or name from history records if not found in materials prop
             const requestedMatName = m?.name || localNames[matId] || historyList[0]?.materials?.name || 'Material';
             
-            historyList.forEach((item: any) => {
+            historyList.forEach((item) => {
                 if (item.currency !== currency) return;
                 const unit = item.units_of_measure?.name || item.unit || item.materials?.unit || 'Und';
                 const seriesKey = `${requestedMatName} (${unit})`;
@@ -290,9 +393,9 @@ const PriceVariationTab = ({ materials, currency, dateRange, selectedSupplierId,
             });
         });
 
-        const variations: any[] = [];
+        const variations: PriceVariationRow[] = [];
         Object.entries(seriesHistory).forEach(([seriesKey, history]) => {
-            const sorted = history.sort((a: any, b: any) => new Date(b.recorded_at).getTime() - new Date(a.recorded_at).getTime());
+            const sorted = history.sort((a, b) => new Date(b.recorded_at).getTime() - new Date(a.recorded_at).getTime());
             
             if (sorted.length >= 2) {
                 const latest = sorted[0];
@@ -333,7 +436,7 @@ const PriceVariationTab = ({ materials, currency, dateRange, selectedSupplierId,
         // Use the database RPC search to find all materials (including those without history)
         const dbResults = await searchMaterials(query);
         
-        let base = dbResults.map((m: any) => ({ 
+        let base = dbResults.map((m) => ({ 
             id: m.id, 
             name: m.name,
             code: m.code,
@@ -366,7 +469,7 @@ const PriceVariationTab = ({ materials, currency, dateRange, selectedSupplierId,
                                 {selectedMaterialIds.length === 1 && (
                                     <PriceHistoryDownloadButton
                                         materialId={selectedMaterialIds[0]}
-                                        materialName={materials.find((m: any) => m.id === selectedMaterialIds[0])?.name || 'Material'}
+                                        materialName={materials.find((m) => m.id === selectedMaterialIds[0])?.name || 'Material'}
                                         variant="outline"
                                         className="w-full sm:w-auto shadow-sm"
                                     />
@@ -416,7 +519,7 @@ const PriceVariationTab = ({ materials, currency, dateRange, selectedSupplierId,
                                             <Separator className="my-1" />
 
                                             <div className="space-y-2 max-h-[220px] overflow-y-auto pr-1">
-                                                {filteredMaterialsList.map((m: any) => {
+                                                {filteredMaterialsList.map((m) => {
                                                     const isChecked = selectedMaterialIds.includes(m.id);
                                                     const isDisabled = !isChecked && selectedMaterialIds.length >= 5;
                                                     return (
@@ -451,7 +554,7 @@ const PriceVariationTab = ({ materials, currency, dateRange, selectedSupplierId,
                         </div>
                         <div className="flex flex-wrap gap-2 pt-2">
                             {selectedMaterialIds.map((id, idx) => {
-                                const m = materials.find((mat: any) => mat.id === id);
+                                const m = materials.find((mat) => mat.id === id);
                                 return (
                                     <Badge key={id} variant="secondary" className="gap-1 pl-2 pr-1 py-1" style={{ backgroundColor: COLORS[idx % COLORS.length] + '20', color: COLORS[idx % COLORS.length] }}>
                                         {m?.name || localNames[id] || 'Material'}
@@ -588,7 +691,7 @@ const PriceVariationTab = ({ materials, currency, dateRange, selectedSupplierId,
                 <div className="rounded-2xl border border-slate-100 overflow-hidden bg-white shadow-sm">
                     {isMobile ? (
                         <div className="divide-y divide-slate-100">
-                            {variationTableData.map((item: any, idx) => (
+                            {variationTableData.map((item, idx) => (
                                 <div 
                                     key={idx} 
                                     className="p-4 space-y-3 hover:bg-slate-50/60 transition-colors cursor-pointer"
@@ -664,7 +767,7 @@ const PriceVariationTab = ({ materials, currency, dateRange, selectedSupplierId,
                                 </TableRow>
                             </TableHeader>
                             <TableBody>
-                                {variationTableData.map((item: any, idx) => (
+                                {variationTableData.map((item, idx) => (
                                     <TableRow
                                         key={idx}
                                         className={cn("hover:bg-slate-50/60 transition-colors border-b border-slate-50 group", item.orderId && "cursor-pointer")}
@@ -776,12 +879,12 @@ const ReportsAnalytics = () => {
 
     const selectedSupplierName = useMemo(() => {
         if (selectedSupplierId === 'all') return 'Todos los proveedores';
-        return suppliers.find((s: any) => s.id === selectedSupplierId)?.name || '';
+        return (suppliers as AnalyticsSupplier[]).find((s) => s.id === selectedSupplierId)?.name || '';
     }, [selectedSupplierId, suppliers]);
 
     const searchSuppliersLocal = async (query: string) => {
         const q = query.toLowerCase();
-        let base = suppliers.map((s: any) => ({ id: s.id, name: s.name }));
+        let base = (suppliers as AnalyticsSupplier[]).map((s) => ({ id: s.id, name: s.name }));
 
         if (selectedMaterialsForTrend.length > 0) {
             let allowedSupplierIds = new Set<string>();
@@ -794,7 +897,7 @@ const ReportsAnalytics = () => {
 
         const results = [{ id: 'all', name: 'Todos los proveedores' }, ...base];
         if (!q) return results;
-        return results.filter((s: any) => s.name.toLowerCase().includes(q));
+        return results.filter((s) => s.name.toLowerCase().includes(q));
     };
 
     // 2. Materials for Trends
@@ -806,8 +909,8 @@ const ReportsAnalytics = () => {
     const searchedMaterialIds = useMemo(() => {
         if (!debouncedSearchQuery.trim()) return [];
         const query = normalizeString(debouncedSearchQuery);
-        return materials
-            .filter((m: any) => {
+        return (materials as AnalyticsMaterial[])
+            .filter((m) => {
                 const nameMatch = normalizeString(m.name || '').includes(query);
                 const codeMatch = normalizeString(m.code || '').includes(query);
                 const aliasMatch = Array.isArray(m.search_aliases)
@@ -817,7 +920,7 @@ const ReportsAnalytics = () => {
                         : false);
                 return nameMatch || codeMatch || aliasMatch;
             })
-            .map((m: any) => m.id);
+            .map((m) => m.id);
     }, [materials, debouncedSearchQuery]);
 
     // Effect to handle URL parameters for deep linking
@@ -851,7 +954,7 @@ const ReportsAnalytics = () => {
     });
 
     // Helper function to safely get the date of a purchase order item for display/sorting/grouping
-    const getPurchaseOrderDate = (item: any): Date => {
+    const getPurchaseOrderDate = (item: AnalyticsPurchaseItem): Date => {
         if (item.purchase_orders?.issue_date) {
             return new Date(item.purchase_orders.issue_date + 'T12:00:00');
         }
@@ -862,8 +965,8 @@ const ReportsAnalytics = () => {
 
     // Filter by currency directly on the data for calculations
     const filteredData = useMemo(() => {
-        return purchaseData
-            .filter((item: any) => {
+        return (purchaseData as AnalyticsPurchaseItem[])
+            .filter((item) => {
                 if (onlyRawMaterials) {
                     const category = (item.materials?.category || '').toLowerCase().trim();
                     if (!['seca', 'fresca', 'empaque', 'secas', 'frescas', 'empaques'].includes(category)) return false;
@@ -873,33 +976,33 @@ const ReportsAnalytics = () => {
                     ['Approved', 'Archived', 'Credit', 'Paid', 'ToPay', 'Received'].includes(item.purchase_orders.status)
                 );
             })
-            .sort((a: any, b: any) => getPurchaseOrderDate(b).getTime() - getPurchaseOrderDate(a).getTime());
+            .sort((a, b) => getPurchaseOrderDate(b).getTime() - getPurchaseOrderDate(a).getTime());
     }, [purchaseData, currency, onlyRawMaterials]);
 
     // Unified data without currency filtering for Detailed History (Buscador)
     const unifiedFilteredData = useMemo(() => {
-        return purchaseData
-            .filter((item: any) => {
+        return (purchaseData as AnalyticsPurchaseItem[])
+            .filter((item) => {
                 if (onlyRawMaterials) {
                     const category = (item.materials?.category || '').toLowerCase().trim();
                     if (!['seca', 'fresca', 'empaque', 'secas', 'frescas', 'empaques'].includes(category)) return false;
                 }
                 return ['Approved', 'Archived', 'Credit', 'Paid', 'ToPay', 'Received'].includes(item.purchase_orders.status);
             })
-            .sort((a: any, b: any) => getPurchaseOrderDate(b).getTime() - getPurchaseOrderDate(a).getTime());
+            .sort((a, b) => getPurchaseOrderDate(b).getTime() - getPurchaseOrderDate(a).getTime());
     }, [purchaseData, onlyRawMaterials]);
 
     const kpis = useMemo(() => {
-        const totalSpend = filteredData.reduce((acc: number, item: any) => acc + (item.unit_price * item.quantity), 0);
+        const totalSpend = filteredData.reduce((acc, item) => acc + (item.unit_price * item.quantity), 0);
 
         // Count unique orders using order_id from purchase_order_items
-        const uniqueOrders = new Set(filteredData.map((item: any) => item.order_id)).size;
+        const uniqueOrders = new Set(filteredData.map((item) => item.order_id)).size;
 
         const avgOrderValue = uniqueOrders > 0 ? totalSpend / uniqueOrders : 0;
 
         // Top Material
         const matGroups: Record<string, number> = {};
-        filteredData.forEach((item: any) => {
+        filteredData.forEach((item) => {
             const name = item.materials?.name || item.material_name || 'Desconocido';
             matGroups[name] = (matGroups[name] || 0) + (item.unit_price * item.quantity);
         });
@@ -917,7 +1020,7 @@ const ReportsAnalytics = () => {
     // Tab 1: Cash Flow Data (Monthly)
     const cashFlowData = useMemo(() => {
         const months: Record<string, number> = {};
-        filteredData.forEach((item: any) => {
+        filteredData.forEach((item) => {
             const m = format(getPurchaseOrderDate(item), 'MMM', { locale: es });
             months[m] = (months[m] || 0) + (item.unit_price * item.quantity);
         });
@@ -927,7 +1030,7 @@ const ReportsAnalytics = () => {
     // Spend by Material Category (Donut Chart)
     const categorySpendData = useMemo(() => {
         const categories: Record<string, number> = {};
-        filteredData.forEach((item: any) => {
+        filteredData.forEach((item) => {
             const cat = item.materials?.category || 'Sin Categoría';
             categories[cat] = (categories[cat] || 0) + (item.unit_price * item.quantity);
         });
@@ -937,9 +1040,9 @@ const ReportsAnalytics = () => {
     }, [filteredData]);
 
     // Tab 3: Top Suppliers Data
-    const topSuppliersData = useMemo(() => {
+    const topSuppliersData = useMemo<TopSupplierEntry[]>(() => {
         const grouped: Record<string, { value: number, orderCount: number, lastDate: string | null, lastOrderId: string | null }> = {};
-        filteredData.forEach((item: any) => {
+        filteredData.forEach((item) => {
             const supName = item.purchase_orders.suppliers?.name || 'Desconocido';
             if (!grouped[supName]) {
                 grouped[supName] = { value: 0, orderCount: 0, lastDate: null, lastOrderId: null };
@@ -966,7 +1069,7 @@ const ReportsAnalytics = () => {
         const top3Percent = (top3Spend / total) * 100;
 
         const allSuppliersSpend: Record<string, number> = {};
-        filteredData.forEach((item: any) => {
+        filteredData.forEach((item) => {
             const supName = item.purchase_orders.suppliers?.name || 'Desconocido';
             allSuppliersSpend[supName] = (allSuppliersSpend[supName] || 0) + (item.unit_price * item.quantity);
         });
@@ -1005,7 +1108,7 @@ const ReportsAnalytics = () => {
         let results = unifiedFilteredData;
         if (searchQuery.trim()) {
             const query = normalizeString(searchQuery);
-            results = results.filter((item: any) => {
+            results = results.filter((item) => {
                 const nameMatch = normalizeString(item.materials?.name || '').includes(query);
                 const codeMatch = normalizeString(item.materials?.code || '').includes(query);
                 const itemMaterialNameMatch = normalizeString(item.material_name || '').includes(query);
@@ -1023,7 +1126,7 @@ const ReportsAnalytics = () => {
 
     const materialFrequencies = useMemo(() => {
         const freqs: Record<string, number> = {};
-        unifiedFilteredData.forEach((item: any) => {
+        unifiedFilteredData.forEach((item) => {
             const name = item.materials?.name || item.material_name || 'Desconocido';
             freqs[name] = (freqs[name] || 0) + 1;
         });
@@ -1138,7 +1241,7 @@ const ReportsAnalytics = () => {
                                             mode="range"
                                             defaultMonth={date.from}
                                             selected={date}
-                                            onSelect={(range: any) => setDate(range || { from: undefined, to: undefined })}
+                                            onSelect={(range) => setDate({ from: range?.from, to: range?.to })}
                                             numberOfMonths={isMobile ? 1 : 2}
                                             locale={es}
                                         />
@@ -1249,7 +1352,7 @@ const ReportsAnalytics = () => {
                             <div className="rounded-2xl border border-slate-100 overflow-hidden bg-white shadow-sm max-h-[600px] overflow-y-auto">
                                 {isMobile ? (
                                     <div className="divide-y divide-slate-100">
-                                        {searchResults.map((item: any) => (
+                                        {searchResults.map((item) => (
                                             <div 
                                                 key={item.id} 
                                                 className="p-4 space-y-3 hover:bg-slate-50/60 transition-colors cursor-pointer"
@@ -1319,7 +1422,7 @@ const ReportsAnalytics = () => {
                                             </TableRow>
                                         </TableHeader>
                                         <TableBody>
-                                            {searchResults.map((item: any) => (
+                                            {searchResults.map((item) => (
                                                 <TableRow
                                                     key={item.id}
                                                     className="hover:bg-slate-50/60 transition-colors border-b border-slate-50 group"
@@ -1482,7 +1585,7 @@ const ReportsAnalytics = () => {
                             <div className="rounded-md border-0 sm:border border-gray-100 overflow-hidden bg-white">
                                 {isMobile ? (
                                     <div className="divide-y divide-gray-100">
-                                        {filteredData.slice(0, 10).map((item: any) => (
+                                        {filteredData.slice(0, 10).map((item) => (
                                             <div 
                                                 key={item.id} 
                                                 className="p-4 space-y-3 active:bg-gray-50 transition-colors"
@@ -1531,7 +1634,7 @@ const ReportsAnalytics = () => {
                                             </TableRow>
                                         </TableHeader>
                                         <TableBody>
-                                            {filteredData.slice(0, 10).map((item: any) => (
+                                            {filteredData.slice(0, 10).map((item) => (
                                                 <TableRow
                                                     key={item.id}
                                                     className="hover:bg-gray-50/80 cursor-pointer transition-colors"
@@ -1735,7 +1838,7 @@ const ReportsAnalytics = () => {
                             <div className="rounded-md border-0 sm:border border-gray-100 overflow-hidden bg-white">
                                 {isMobile ? (
                                     <div className="divide-y divide-gray-100">
-                                        {topSuppliersData.slice(0, 5).map((item: any, index: number) => (
+                                        {topSuppliersData.slice(0, 5).map((item, index: number) => (
                                             <div key={index} className="p-4 space-y-3">
                                                 <div className="flex justify-between items-center">
                                                     <div className="flex items-center gap-2">
@@ -1790,7 +1893,7 @@ const ReportsAnalytics = () => {
                                             </TableRow>
                                         </TableHeader>
                                         <TableBody>
-                                            {topSuppliersData.map((item: any, index: number) => {
+                                            {topSuppliersData.map((item, index: number) => {
                                                 return (
                                                     <TableRow key={index} className="hover:bg-gray-50/50">
                                                         <TableCell className="pl-4 py-3 text-gray-500 font-mono">{index + 1}</TableCell>

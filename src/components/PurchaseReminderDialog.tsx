@@ -39,7 +39,8 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { getAllUnits, searchMaterials, searchSuppliers } from '@/integrations/supabase/data';
 import SmartSearch from '@/components/SmartSearch';
 import { purchaseReminderService, CreatePurchaseReminderPayload } from '@/integrations/supabase/services/purchaseReminderService';
-import { PurchaseReminder, PurchaseReminderItem } from '@/integrations/supabase/types';
+import { PurchaseReminder, PurchaseReminderItem, Material } from '@/integrations/supabase/types';
+import { UnitOfMeasure } from '@/integrations/supabase/services/unitService';
 import { cn } from '@/lib/utils';
 import { showError } from '@/utils/toast';
 
@@ -238,14 +239,14 @@ const PurchaseReminderDialog: React.FC<PurchaseReminderDialogProps> = ({
   };
 
   // Handle Material Selection from SmartSearch for a specific item row
-  const handleItemMaterialSelect = (tempId: string, mat: any) => {
+  const handleItemMaterialSelect = (tempId: string, mat: Partial<Material> & { id: string; name: string }) => {
     let uId = mat.unit_id || '';
     let uName = mat.unit || 'UND';
     if (mat.unit_id) {
-      const foundUnit = units.find((u: any) => u.id === mat.unit_id);
+      const foundUnit = (units as UnitOfMeasure[]).find((u) => u.id === mat.unit_id);
       if (foundUnit) uName = foundUnit.name;
     } else if (mat.unit) {
-      const foundUnit = units.find((u: any) => u.name.toLowerCase() === mat.unit.toLowerCase());
+      const foundUnit = (units as UnitOfMeasure[]).find((u) => u.name.toLowerCase() === mat.unit!.toLowerCase());
       if (foundUnit) uId = foundUnit.id;
     }
 
@@ -258,7 +259,7 @@ const PurchaseReminderDialog: React.FC<PurchaseReminderDialogProps> = ({
   };
 
   // Handle Supplier Selection
-  const handleSupplierSelect = (item: any) => {
+  const handleSupplierSelect = (item: { id: string; name: string }) => {
     setSupplierId(item.id);
     setSupplierName(item.name);
   };
@@ -266,7 +267,7 @@ const PurchaseReminderDialog: React.FC<PurchaseReminderDialogProps> = ({
   // Handle Unit Change
   const handleUnitChange = (selectedUnitId: string) => {
     setUnitId(selectedUnitId);
-    const found = units.find((u: any) => u.id === selectedUnitId);
+    const found = (units as UnitOfMeasure[]).find((u) => u.id === selectedUnitId);
     if (found) {
       setUnitName(found.name);
     }
@@ -497,7 +498,7 @@ const PurchaseReminderDialog: React.FC<PurchaseReminderDialogProps> = ({
                         <Select
                           value={item.unit_id || ''}
                           onValueChange={(val) => {
-                            const found = units.find((u: any) => u.id === val);
+                            const found = (units as UnitOfMeasure[]).find((u) => u.id === val);
                             handleUpdateItem(item.tempId, {
                               unit_id: val,
                               unit_name: found ? found.name : item.unit_name
@@ -508,7 +509,7 @@ const PurchaseReminderDialog: React.FC<PurchaseReminderDialogProps> = ({
                             <SelectValue placeholder="Unidad" />
                           </SelectTrigger>
                           <SelectContent>
-                            {units.map((u: any) => (
+                            {(units as UnitOfMeasure[]).map((u) => (
                               <SelectItem key={u.id} value={u.id} className="text-xs">
                                 {u.name}
                               </SelectItem>
@@ -562,7 +563,7 @@ const PurchaseReminderDialog: React.FC<PurchaseReminderDialogProps> = ({
                   <Label className="text-[10px] font-bold uppercase tracking-widest text-gray-500">
                     Moneda Estimada
                   </Label>
-                  <Select value={currency} onValueChange={(val: any) => setCurrency(val)}>
+                  <Select value={currency} onValueChange={(val) => setCurrency(val as 'USD' | 'VES' | 'EUR')}>
                     <SelectTrigger className="h-10 rounded-xl bg-white border-gray-200 text-xs font-semibold">
                       <SelectValue />
                     </SelectTrigger>
@@ -604,7 +605,7 @@ const PurchaseReminderDialog: React.FC<PurchaseReminderDialogProps> = ({
                   <Label className="text-[10px] font-bold uppercase tracking-widest text-gray-500">
                     Frecuencia de Repetición
                   </Label>
-                  <Select value={recurrenceInterval} onValueChange={(val: any) => setRecurrenceInterval(val)}>
+                  <Select value={recurrenceInterval} onValueChange={(val) => setRecurrenceInterval(val as 'daily' | 'weekly' | 'biweekly' | 'monthly' | 'custom')}>
                     <SelectTrigger className="h-10 rounded-xl bg-white border-gray-200 text-xs font-semibold">
                       <SelectValue />
                     </SelectTrigger>
@@ -650,7 +651,7 @@ const PurchaseReminderDialog: React.FC<PurchaseReminderDialogProps> = ({
               <Label className="text-[10px] font-bold uppercase tracking-widest text-gray-500">
                 Prioridad
               </Label>
-              <Select value={priority} onValueChange={(val: any) => setPriority(val)}>
+              <Select value={priority} onValueChange={(val) => setPriority(val as 'baja' | 'media' | 'alta')}>
                 <SelectTrigger className="h-11 rounded-2xl bg-gray-50/70 border-gray-200 text-sm font-medium">
                   <SelectValue />
                 </SelectTrigger>

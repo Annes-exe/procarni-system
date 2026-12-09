@@ -43,6 +43,7 @@ import {
   getOpenRouterApiKey,
   getAiProviderPreference,
   saveAiProviderPreference,
+  hydrateWebSupplierSettings,
 } from '@/services/webSupplierService';
 import { getGeminiApiKey } from '@/services/invoiceExtractionService';
 import SupplierCreationDialog from '@/components/SupplierCreationDialog';
@@ -245,59 +246,70 @@ const SearchSuppliersByMaterial: React.FC = () => {
     setActiveTab(urlMode);
   }, [searchParams.toString()]);
 
-  // Update API Keys status display
+  // Update API Keys status display (after hydrating IndexedDB settings)
   useEffect(() => {
-    setSelectedAiProvider(getAiProviderPreference());
+    let active = true;
+    const syncApiStatuses = async () => {
+      await hydrateWebSupplierSettings();
+      if (!active) return;
 
-    const getLocalHint = (key: string | null) => {
-      if (!key) return '';
-      const trimmed = key.trim();
-      if (trimmed.length <= 4) return trimmed;
-      return `...${trimmed.slice(-4)}`;
+      setSelectedAiProvider(getAiProviderPreference());
+
+      const getLocalHint = (key: string | null) => {
+        if (!key) return '';
+        const trimmed = key.trim();
+        if (trimmed.length <= 4) return trimmed;
+        return `...${trimmed.slice(-4)}`;
+      };
+
+      // Serper.dev
+      const customSerper = getCustomSerperApiKey();
+      if (customSerper) {
+        setActiveSerperStatus(`${getLocalHint(customSerper)} (Personalizada en navegador)`);
+      } else if (getSerperApiKey()) {
+        setActiveSerperStatus('API key predeterminada (lista y activa)');
+      } else {
+        setActiveSerperStatus('No configurada (Recomendada para Google)');
+      }
+
+      // Apify (Google Places & Search Fallback)
+      const customApify = getCustomApifyApiKey();
+      if (customApify) {
+        setActiveApifyStatus(`${getLocalHint(customApify)} (Personalizada en navegador)`);
+      } else if (getApifyApiKey()) {
+        setActiveApifyStatus('API key predeterminada (lista y activa)');
+      } else {
+        setActiveApifyStatus('No configurada (Opcional para Google Places y Respaldo)');
+      }
+
+      // Gemini
+      const customGemini = getCustomGeminiApiKey();
+      if (customGemini) {
+        setActiveGeminiStatus(`${getLocalHint(customGemini)} (Personalizada en navegador)`);
+      } else {
+        const geminiPool = getAllGeminiApiKeys();
+        if (geminiPool.length > 0) {
+          setActiveGeminiStatus(`API key predeterminada (lista y activa${geminiPool.length > 1 ? ` - Pool de ${geminiPool.length} keys` : ''})`);
+        } else {
+          setActiveGeminiStatus('No configurada');
+        }
+      }
+
+      // OpenRouter
+      const customOr = getCustomOpenRouterApiKey();
+      if (customOr) {
+        setActiveOpenRouterStatus(`${getLocalHint(customOr)} (Personalizada en navegador)`);
+      } else if (getOpenRouterApiKey()) {
+        setActiveOpenRouterStatus('API key predeterminada (lista y activa)');
+      } else {
+        setActiveOpenRouterStatus('No configurada');
+      }
     };
 
-    // Serper.dev
-    const customSerper = getCustomSerperApiKey();
-    if (customSerper) {
-      setActiveSerperStatus(`${getLocalHint(customSerper)} (Personalizada en navegador)`);
-    } else if (getSerperApiKey()) {
-      setActiveSerperStatus('API key predeterminada (lista y activa)');
-    } else {
-      setActiveSerperStatus('No configurada (Recomendada para Google)');
-    }
-
-    // Apify (Google Places & Search Fallback)
-    const customApify = getCustomApifyApiKey();
-    if (customApify) {
-      setActiveApifyStatus(`${getLocalHint(customApify)} (Personalizada en navegador)`);
-    } else if (getApifyApiKey()) {
-      setActiveApifyStatus('API key predeterminada (lista y activa)');
-    } else {
-      setActiveApifyStatus('No configurada (Opcional para Google Places y Respaldo)');
-    }
-
-    // Gemini
-    const customGemini = getCustomGeminiApiKey();
-    if (customGemini) {
-      setActiveGeminiStatus(`${getLocalHint(customGemini)} (Personalizada en navegador)`);
-    } else {
-      const geminiPool = getAllGeminiApiKeys();
-      if (geminiPool.length > 0) {
-        setActiveGeminiStatus(`API key predeterminada (lista y activa${geminiPool.length > 1 ? ` - Pool de ${geminiPool.length} keys` : ''})`);
-      } else {
-        setActiveGeminiStatus('No configurada');
-      }
-    }
-
-    // OpenRouter
-    const customOr = getCustomOpenRouterApiKey();
-    if (customOr) {
-      setActiveOpenRouterStatus(`${getLocalHint(customOr)} (Personalizada en navegador)`);
-    } else if (getOpenRouterApiKey()) {
-      setActiveOpenRouterStatus('API key predeterminada (lista y activa)');
-    } else {
-      setActiveOpenRouterStatus('No configurada');
-    }
+    void syncApiStatuses();
+    return () => {
+      active = false;
+    };
   }, [isApiKeyDialogOpen]);
 
   // Loading steps timer
