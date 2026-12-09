@@ -99,7 +99,7 @@ const ServiceOrderService = {
   },
 
   create: async (orderData: Omit<ServiceOrder, 'id' | 'created_at' | 'sequence_number'>, items: Omit<ServiceOrderItem, 'id' | 'order_id' | 'created_at'>[], materials?: Omit<ServiceOrderMaterial, 'id' | 'service_order_id' | 'created_at'>[]): Promise<ServiceOrder | null> => {
-    const creatorName = (orderData as any).created_by || await getCurrentUserName(orderData.user_id);
+    const creatorName = (orderData as { created_by?: string }).created_by || await getCurrentUserName(orderData.user_id);
     const payload = {
       ...orderData,
       created_by: creatorName,
@@ -211,7 +211,7 @@ const ServiceOrderService = {
   },
 
   update: async (id: string, updates: Partial<Omit<ServiceOrder, 'id' | 'created_at'>>, items: Omit<ServiceOrderItem, 'id' | 'order_id' | 'created_at'>[], materials?: Omit<ServiceOrderMaterial, 'id' | 'service_order_id' | 'created_at'>[]): Promise<ServiceOrder | null> => {
-    const editorName = (updates as any).updated_by || await getCurrentUserName();
+    const editorName = (updates as { updated_by?: string }).updated_by || await getCurrentUserName();
     const payload = {
       ...updates,
       updated_by: editorName,
@@ -362,7 +362,12 @@ const ServiceOrderService = {
 
   updateStatus: async (id: string, newStatus: 'Draft' | 'Sent' | 'Approved' | 'Rejected' | 'Archived' | 'Credit' | 'ToPay' | 'Paid'): Promise<boolean> => {
     const editorName = await getCurrentUserName();
-    let updateData: any = {
+    const updateData: {
+      status: string;
+      updated_by: string;
+      updated_at: string;
+      paid_amount?: number;
+    } = {
       status: newStatus,
       updated_by: editorName,
       updated_at: new Date().toISOString(),
@@ -378,8 +383,16 @@ const ServiceOrderService = {
           .single();
 
         if (order) {
+          interface CalcItemSource {
+            quantity: number;
+            unit_price: number;
+            tax_rate?: number;
+            is_exempt?: boolean;
+            sales_percentage?: number | null;
+            discount_percentage?: number | null;
+          }
           const items = [
-            ...(order.service_order_items?.map((item: any) => ({
+            ...((order.service_order_items as CalcItemSource[] | undefined)?.map((item) => ({
               quantity: item.quantity,
               unit_price: item.unit_price,
               tax_rate: item.tax_rate,
@@ -387,7 +400,7 @@ const ServiceOrderService = {
               sales_percentage: item.sales_percentage || 0,
               discount_percentage: item.discount_percentage || 0,
             })) || []),
-            ...(order.service_order_materials?.map((item: any) => ({
+            ...((order.service_order_materials as CalcItemSource[] | undefined)?.map((item) => ({
               quantity: item.quantity,
               unit_price: item.unit_price,
               tax_rate: item.tax_rate,

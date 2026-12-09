@@ -11,6 +11,18 @@ import { Layers, Search, Plus, Minus, Check, Package, CheckSquare, Square, Loade
 import { UnitOfMeasure } from '@/integrations/supabase/services/unitService';
 import { MaterialCategory } from '@/integrations/supabase/types';
 
+interface BatchMaterialOption {
+  id: string;
+  name: string;
+  code?: string | null;
+  category?: string | null;
+  unit?: string | null;
+  unit_id?: string | null;
+  is_exempt?: boolean | null;
+  specification?: string | null;
+  search_aliases?: string[] | null;
+}
+
 export interface BatchItemForm {
   material_id?: string;
   material_name?: string;
@@ -138,7 +150,7 @@ const MaterialCatalogBatchModal: React.FC<MaterialCatalogBatchModalProps> = ({
     const queryNormalized = normalize(searchQuery);
     const words = queryNormalized.split(/\s+/).filter(Boolean);
 
-    return rawMaterials.filter((m: any) => {
+    return (rawMaterials as BatchMaterialOption[]).filter((m) => {
       const matchesCat =
         selectedCategory === 'ALL' ||
         (m.category && m.category.toUpperCase() === selectedCategory.toUpperCase());
@@ -160,14 +172,14 @@ const MaterialCatalogBatchModal: React.FC<MaterialCatalogBatchModalProps> = ({
     });
   }, [rawMaterials, searchQuery, selectedCategory]);
 
-  const handleToggleMaterial = (mat: any) => {
+  const handleToggleMaterial = (mat: BatchMaterialOption) => {
     setSelectedMap(prev => {
       const next = new Map(prev);
       if (next.has(mat.id)) {
         next.delete(mat.id);
       } else {
         // Find default unit
-        const validUnits = filterUnitsForCategory(mat.category, units);
+        const validUnits = filterUnitsForCategory(mat.category || undefined, units);
         const defaultUnit = validUnits.find(u => u.name === mat.unit) || validUnits[0] || units[0];
         
         next.set(mat.id, {
@@ -184,7 +196,7 @@ const MaterialCatalogBatchModal: React.FC<MaterialCatalogBatchModalProps> = ({
     });
   };
 
-  const handleUpdateItemState = (materialId: string, field: keyof SelectedItemState, value: any) => {
+  const handleUpdateItemState = (materialId: string, field: keyof SelectedItemState, value: SelectedItemState[keyof SelectedItemState]) => {
     setSelectedMap(prev => {
       const next = new Map(prev);
       const current = next.get(materialId);
@@ -198,9 +210,9 @@ const MaterialCatalogBatchModal: React.FC<MaterialCatalogBatchModalProps> = ({
   const handleSelectAllVisible = () => {
     setSelectedMap(prev => {
       const next = new Map(prev);
-      filteredMaterials.forEach((mat: any) => {
+      filteredMaterials.forEach((mat) => {
         if (!next.has(mat.id)) {
-          const validUnits = filterUnitsForCategory(mat.category, units);
+          const validUnits = filterUnitsForCategory(mat.category || undefined, units);
           const defaultUnit = validUnits.find(u => u.name === mat.unit) || validUnits[0] || units[0];
           next.set(mat.id, {
             quantity: 1,
@@ -226,7 +238,7 @@ const MaterialCatalogBatchModal: React.FC<MaterialCatalogBatchModalProps> = ({
     
     // Find material details for each selected item
     selectedMap.forEach((state, matId) => {
-      const mat = rawMaterials.find((m: any) => m.id === matId) || allMaterials.find((m: any) => m.id === matId);
+      const mat = (rawMaterials as BatchMaterialOption[]).find((m) => m.id === matId) || (allMaterials as BatchMaterialOption[]).find((m) => m.id === matId);
       if (mat) {
         itemsToInsert.push({
           material_id: mat.id,
@@ -396,7 +408,7 @@ const MaterialCatalogBatchModal: React.FC<MaterialCatalogBatchModalProps> = ({
             </div>
           ) : (
             <div className="space-y-2">
-              {filteredMaterials.map((mat: any) => {
+              {filteredMaterials.map((mat) => {
                 const isSelected = selectedMap.has(mat.id);
                 const isAlreadyInOrder = existingMaterialIds.has(mat.id);
                 const itemState = selectedMap.get(mat.id);

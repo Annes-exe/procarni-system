@@ -1,5 +1,11 @@
 import { getGeminiApiKey } from '@/services/invoiceExtractionService';
 import { supabase } from '@/integrations/supabase/client';
+import {
+  getClientSetting,
+  hydrateClientSettings,
+  removeClientSetting,
+  setClientSetting,
+} from '@/utils/clientStorage';
 
 export type AiProviderType = 'auto' | 'gemini' | 'openrouter';
 
@@ -226,20 +232,45 @@ async function fetchWithTimeout(url: string, options: RequestInit, timeoutMs = 8
 }
 
 // ==========================================
-// GESTIÓN SEGURA DE CLAVES API (LOCALSTORAGE)
+// GESTIÓN SEGURA DE CLAVES API (INDEXEDDB + CACHÉ EN MEMORIA)
 // ==========================================
 
-export function saveCustomGeminiApiKey(key: string): void {
-  if (typeof window !== 'undefined' && window.localStorage) {
-    window.localStorage.setItem('gemini_api_key', key.trim());
+const STORAGE_KEYS = {
+  gemini: 'gemini_api_key',
+  geminiLegacy: 'GOOGLE_AI_API_KEY',
+  groq: 'groq_api_key',
+  openRouter: 'openrouter_api_key',
+  serper: 'serper_api_key',
+  apify: 'apify_api_key',
+  tavily: 'tavily_api_key',
+  aiProvider: 'ai_provider_preference',
+} as const;
+
+export function hydrateWebSupplierSettings(): Promise<void> {
+  return hydrateClientSettings(Object.values(STORAGE_KEYS));
+}
+
+function getEnvVar(name: string): string | undefined {
+  if (typeof import.meta !== 'undefined' && import.meta.env) {
+    const envKey = (import.meta.env as Record<string, string | undefined>)[name];
+    if (envKey && envKey.trim()) return envKey.trim();
   }
+  return undefined;
+}
+
+function resolveApiKey(storageKey: string, envName?: string, customKey?: string): string | undefined {
+  if (customKey && customKey.trim()) return customKey.trim();
+  const stored = getClientSetting(storageKey);
+  if (stored && stored.trim()) return stored.trim();
+  return envName ? getEnvVar(envName) : undefined;
+}
+
+export function saveCustomGeminiApiKey(key: string): void {
+  setClientSetting(STORAGE_KEYS.gemini, key);
 }
 
 export function getCustomGeminiApiKey(): string | null {
-  if (typeof window !== 'undefined' && window.localStorage) {
-    return window.localStorage.getItem('gemini_api_key');
-  }
-  return null;
+  return getClientSetting(STORAGE_KEYS.gemini);
 }
 
 export function getAllGeminiApiKeys(customApiKey?: string): string[] {
@@ -256,11 +287,8 @@ export function getAllGeminiApiKeys(customApiKey?: string): string[] {
   };
 
   addKey(customApiKey);
-
-  if (typeof window !== 'undefined' && window.localStorage) {
-    addKey(window.localStorage.getItem('gemini_api_key'));
-    addKey(window.localStorage.getItem('GOOGLE_AI_API_KEY'));
-  }
+  addKey(getClientSetting(STORAGE_KEYS.gemini));
+  addKey(getClientSetting(STORAGE_KEYS.geminiLegacy));
 
   if (typeof import.meta !== 'undefined' && import.meta.env) {
     const env = import.meta.env as Record<string, string | undefined>;
@@ -284,176 +312,102 @@ export function getAllGeminiApiKeys(customApiKey?: string): string[] {
 }
 
 export function removeCustomGeminiApiKey(): void {
-  if (typeof window !== 'undefined' && window.localStorage) {
-    window.localStorage.removeItem('gemini_api_key');
-    window.localStorage.removeItem('GOOGLE_AI_API_KEY');
-  }
+  removeClientSetting(STORAGE_KEYS.gemini);
+  removeClientSetting(STORAGE_KEYS.geminiLegacy);
 }
 
 export function saveCustomGroqApiKey(key: string): void {
-  if (typeof window !== 'undefined' && window.localStorage) {
-    window.localStorage.setItem('groq_api_key', key.trim());
-  }
+  setClientSetting(STORAGE_KEYS.groq, key);
 }
 
 export function getCustomGroqApiKey(): string | null {
-  if (typeof window !== 'undefined' && window.localStorage) {
-    return window.localStorage.getItem('groq_api_key');
-  }
-  return null;
+  return getClientSetting(STORAGE_KEYS.groq);
 }
 
 export function getGroqApiKey(customKey?: string): string | undefined {
-  if (customKey && customKey.trim()) return customKey.trim();
-  if (typeof window !== 'undefined' && window.localStorage) {
-    const stored = window.localStorage.getItem('groq_api_key');
-    if (stored && stored.trim()) return stored.trim();
-  }
-  if (typeof import.meta !== 'undefined' && import.meta.env) {
-    const envKey = (import.meta.env as Record<string, string | undefined>).VITE_GROQ_API_KEY;
-    if (envKey && envKey.trim()) return envKey.trim();
-  }
-  return undefined;
+  return resolveApiKey(STORAGE_KEYS.groq, 'VITE_GROQ_API_KEY', customKey);
 }
 
 export function removeCustomGroqApiKey(): void {
-  if (typeof window !== 'undefined' && window.localStorage) {
-    window.localStorage.removeItem('groq_api_key');
-  }
+  removeClientSetting(STORAGE_KEYS.groq);
 }
 
 export function saveCustomOpenRouterApiKey(key: string): void {
-  if (typeof window !== 'undefined' && window.localStorage) {
-    window.localStorage.setItem('openrouter_api_key', key.trim());
-  }
+  setClientSetting(STORAGE_KEYS.openRouter, key);
 }
 
 export function getCustomOpenRouterApiKey(): string | null {
-  if (typeof window !== 'undefined' && window.localStorage) {
-    return window.localStorage.getItem('openrouter_api_key');
-  }
-  return null;
+  return getClientSetting(STORAGE_KEYS.openRouter);
 }
 
 export function getOpenRouterApiKey(customKey?: string): string | undefined {
-  if (customKey && customKey.trim()) return customKey.trim();
-  if (typeof window !== 'undefined' && window.localStorage) {
-    const stored = window.localStorage.getItem('openrouter_api_key');
-    if (stored && stored.trim()) return stored.trim();
-  }
-  if (typeof import.meta !== 'undefined' && import.meta.env) {
-    const envKey = (import.meta.env as Record<string, string | undefined>).VITE_OPENROUTER_API_KEY;
-    if (envKey && envKey.trim()) return envKey.trim();
-  }
-  return undefined;
+  return resolveApiKey(STORAGE_KEYS.openRouter, 'VITE_OPENROUTER_API_KEY', customKey);
 }
 
 export function removeCustomOpenRouterApiKey(): void {
-  if (typeof window !== 'undefined' && window.localStorage) {
-    window.localStorage.removeItem('openrouter_api_key');
-  }
+  removeClientSetting(STORAGE_KEYS.openRouter);
 }
 
 export function saveCustomSerperApiKey(key: string): void {
-  if (typeof window !== 'undefined' && window.localStorage) {
-    window.localStorage.setItem('serper_api_key', key.trim());
-  }
+  setClientSetting(STORAGE_KEYS.serper, key);
 }
 
 export function getCustomSerperApiKey(): string | null {
-  if (typeof window !== 'undefined' && window.localStorage) {
-    return window.localStorage.getItem('serper_api_key');
-  }
-  return null;
+  return getClientSetting(STORAGE_KEYS.serper);
 }
 
 export function getSerperApiKey(customKey?: string): string | undefined {
-  if (customKey && customKey.trim()) return customKey.trim();
-  if (typeof window !== 'undefined' && window.localStorage) {
-    const stored = window.localStorage.getItem('serper_api_key');
-    if (stored && stored.trim()) return stored.trim();
-  }
-  if (typeof import.meta !== 'undefined' && import.meta.env) {
-    const envKey = (import.meta.env as Record<string, string | undefined>).VITE_SERPER_API_KEY;
-    if (envKey && envKey.trim()) return envKey.trim();
-  }
-  return undefined;
+  return resolveApiKey(STORAGE_KEYS.serper, 'VITE_SERPER_API_KEY', customKey);
 }
 
 export function removeCustomSerperApiKey(): void {
-  if (typeof window !== 'undefined' && window.localStorage) {
-    window.localStorage.removeItem('serper_api_key');
-  }
+  removeClientSetting(STORAGE_KEYS.serper);
 }
 
 export function saveCustomApifyApiKey(key: string): void {
-  if (typeof window !== 'undefined' && window.localStorage) {
-    window.localStorage.setItem('apify_api_key', key.trim());
-  }
+  setClientSetting(STORAGE_KEYS.apify, key);
 }
 
 export function getCustomApifyApiKey(): string | null {
-  if (typeof window !== 'undefined' && window.localStorage) {
-    return window.localStorage.getItem('apify_api_key');
-  }
-  return null;
+  return getClientSetting(STORAGE_KEYS.apify);
 }
 
 export function getApifyApiKey(customKey?: string): string | undefined {
   if (customKey && customKey.trim()) return customKey.trim();
-  if (typeof window !== 'undefined' && window.localStorage) {
-    const stored = window.localStorage.getItem('apify_api_key');
-    if (stored && stored.trim()) return stored.trim();
-  }
-  if (typeof import.meta !== 'undefined' && import.meta.env) {
-    const env = import.meta.env as Record<string, string | undefined>;
-    const envKey =
-      env.VITE_APIFY_API_KEY ||
-      env.VITE_APIFY_API_TOKEN ||
-      env.VITE_APIFY_TOKEN ||
-      env.VITE_APIFY_KEY;
-    if (envKey && envKey.trim()) return envKey.trim();
-  }
-  return undefined;
+  const stored = getClientSetting(STORAGE_KEYS.apify);
+  if (stored && stored.trim()) return stored.trim();
+  return (
+    getEnvVar('VITE_APIFY_API_KEY') ||
+    getEnvVar('VITE_APIFY_API_TOKEN') ||
+    getEnvVar('VITE_APIFY_TOKEN') ||
+    getEnvVar('VITE_APIFY_KEY')
+  );
 }
 
 export function removeCustomApifyApiKey(): void {
-  if (typeof window !== 'undefined' && window.localStorage) {
-    window.localStorage.removeItem('apify_api_key');
-  }
+  removeClientSetting(STORAGE_KEYS.apify);
 }
 
 export function saveCustomTavilyApiKey(key: string): void {
-  if (typeof window !== 'undefined' && window.localStorage) {
-    window.localStorage.setItem('tavily_api_key', key.trim());
-  }
+  setClientSetting(STORAGE_KEYS.tavily, key);
 }
 
 export function getCustomTavilyApiKey(): string | null {
-  if (typeof window !== 'undefined' && window.localStorage) {
-    return window.localStorage.getItem('tavily_api_key');
-  }
-  return null;
+  return getClientSetting(STORAGE_KEYS.tavily);
 }
 
 export function removeCustomTavilyApiKey(): void {
-  if (typeof window !== 'undefined' && window.localStorage) {
-    window.localStorage.removeItem('tavily_api_key');
-  }
+  removeClientSetting(STORAGE_KEYS.tavily);
 }
 
 export function saveAiProviderPreference(provider: AiProviderType): void {
-  if (typeof window !== 'undefined' && window.localStorage) {
-    window.localStorage.setItem('ai_provider_preference', provider);
-  }
+  setClientSetting(STORAGE_KEYS.aiProvider, provider);
 }
 
 export function getAiProviderPreference(): AiProviderType {
-  if (typeof window !== 'undefined' && window.localStorage) {
-    const stored = window.localStorage.getItem('ai_provider_preference') as AiProviderType | null;
-    if (stored && ['auto', 'gemini', 'openrouter'].includes(stored)) {
-      return stored;
-    }
+  const stored = getClientSetting(STORAGE_KEYS.aiProvider) as AiProviderType | null;
+  if (stored && ['auto', 'gemini', 'openrouter'].includes(stored)) {
+    return stored;
   }
   return 'auto';
 }

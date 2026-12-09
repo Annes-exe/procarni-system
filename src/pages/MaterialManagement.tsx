@@ -1,6 +1,6 @@
 import CategoryMigrationModal from '@/components/CategoryMigrationModal';
 import React, { useState } from 'react';
-import { useQuery, useMutation, useQueryClient, keepPreviousData } from '@tanstack/react-query';
+import { useQuery, useMutation, useQueryClient, keepPreviousData, UseMutationResult } from '@tanstack/react-query';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
@@ -19,6 +19,8 @@ import InlineEditableCell from '@/components/InlineEditableCell';
 import { getPaginatedMaterials, createMaterial, updateMaterial, deleteMaterial, getAllMaterialCategories, getAllUnits, getMaterialChildren } from '@/integrations/supabase/data';
 import { showError, showSuccess } from '@/utils/toast';
 import { Material } from '@/integrations/supabase/types';
+import { UnitOfMeasure } from '@/integrations/supabase/services/unitService';
+import { MaterialCategory } from '@/integrations/supabase/services/materialCategoryService';
 
 import { useSession } from '@/components/SessionContextProvider';
 import { Input } from '@/components/ui/input';
@@ -36,7 +38,7 @@ import PaginationControls from '@/components/PaginationControls';
 
 import MaterialResolutionModal from '@/components/MaterialResolutionModal';
 
-const getAllowedUnitsForCategory = (categoryName: string | null | undefined, unitsList: any[]) => {
+const getAllowedUnitsForCategory = (categoryName: string | null | undefined, unitsList: UnitOfMeasure[]) => {
   if (!categoryName) return unitsList;
   const catUpper = categoryName.toUpperCase();
   if (catUpper === 'SECA') {
@@ -62,13 +64,13 @@ const ChildMaterialsRow = ({
   updateMutation
 }: {
   parentId: string;
-  categories: any[];
-  units: any[];
+  categories: MaterialCategory[];
+  units: UnitOfMeasure[];
   role: string | null;
   onInlineSave: (material: Material, field: keyof Material, newValue: string) => Promise<void>;
   onEditMaterial: (material: Material) => void;
   confirmDeleteMaterial: (id: string) => void;
-  updateMutation: any;
+  updateMutation: UseMutationResult<Material | null, unknown, { id: string; updates: Partial<Material> }>;
 }) => {
   const navigate = useNavigate();
   const { data: children = [], isLoading } = useQuery({
@@ -199,13 +201,13 @@ const MobileChildMaterialsList = ({
   updateMutation
 }: {
   parentId: string;
-  categories: any[];
-  units: any[];
+  categories: MaterialCategory[];
+  units: UnitOfMeasure[];
   role: string | null;
   onInlineSave: (material: Material, field: keyof Material, newValue: string) => Promise<void>;
   onEditMaterial: (material: Material) => void;
   confirmDeleteMaterial: (id: string) => void;
-  updateMutation: any;
+  updateMutation: UseMutationResult<Material | null, unknown, { id: string; updates: Partial<Material> }>;
 }) => {
   const navigate = useNavigate();
   const { data: children = [], isLoading } = useQuery({
@@ -416,8 +418,9 @@ const MaterialManagement = () => {
       setEditingMaterial(null);
       showSuccess('Material actualizado exitosamente.');
     },
-    onError: (err: any) => {
-      if (err?.code === '23505') {
+    onError: (err: unknown) => {
+      const pgErr = err as { code?: string } | null;
+      if (pgErr?.code === '23505') {
         showError('Ya existe un material con ese código o nombre. Verifica los datos e intenta de nuevo.');
       } else {
         showError('No se pudo actualizar el material. Intenta de nuevo.');
@@ -449,7 +452,7 @@ const MaterialManagement = () => {
 
   // Inline save: updates a single field, applying tripa logic when saving the name
   const handleInlineSave = async (material: Material, field: keyof Material, newValue: string) => {
-    const updates: Partial<Material> = { [field]: newValue } as any;
+    const updates: Partial<Material> = { [field]: newValue } as Partial<Material>;
 
     // If renaming to something that starts with "tripa", auto-assign category and unit
     if (field === 'name' && newValue.toLowerCase().startsWith('tripa')) {

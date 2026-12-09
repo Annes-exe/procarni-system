@@ -176,7 +176,7 @@ const PurchaseOrderManagement = () => {
   // Centralized query for all tabs with pagination
   const { data, isLoading, isFetching, error } = useQuery({
     queryKey: ['purchaseOrders_paginated', page, pageSize, debouncedSearch, activeTab, onlyRawMaterials, effectiveStartDate, effectiveEndDate, selectedUserId],
-    queryFn: () => purchaseOrderService.getPaginated(page, pageSize, debouncedSearch, translateTabToStatus(activeTab) as any, onlyRawMaterials, effectiveStartDate, effectiveEndDate, selectedUserId),
+    queryFn: () => purchaseOrderService.getPaginated(page, pageSize, debouncedSearch, translateTabToStatus(activeTab) as Parameters<typeof purchaseOrderService.getPaginated>[3], onlyRawMaterials, effectiveStartDate, effectiveEndDate, selectedUserId),
     enabled: !!session,
     placeholderData: keepPreviousData,
   });
@@ -333,7 +333,12 @@ const PurchaseOrderManagement = () => {
       const targetPaymentTerms = isCreditApprove ? 'Crédito' : 'Contado';
       const targetCreditDays = isCreditApprove ? creditDaysApprove : 0;
 
-      const updates: any = {
+      const updates: {
+        status: string;
+        payment_terms: string;
+        credit_days: number;
+        reception_status?: string;
+      } = {
         status: targetStatus,
         payment_terms: targetPaymentTerms,
         credit_days: targetCreditDays
@@ -570,7 +575,7 @@ const PurchaseOrderManagement = () => {
     let summaryTax = 0;
     let summaryTotal = 0;
 
-    items.forEach((item: any) => {
+    items.forEach((item) => {
       const qty = Number(item.quantity || 0);
       const unitPrice = Number(item.unit_price || 0);
       const sub = (item.subtotal !== undefined && item.subtotal !== null && Number(item.subtotal) > 0)
@@ -674,7 +679,7 @@ const PurchaseOrderManagement = () => {
               <p className="text-xs text-slate-400 italic py-1 text-center">No hay ítems registrados en esta orden.</p>
             ) : (
               <div className="space-y-2">
-                {items.map((item: any, idx: number) => {
+                {items.map((item, idx: number) => {
                   const qty = Number(item.quantity || 0);
                   const unitPrice = Number(item.unit_price || 0);
                   const subtotal = (item.subtotal !== undefined && item.subtotal !== null && Number(item.subtotal) > 0)
@@ -890,20 +895,25 @@ const PurchaseOrderManagement = () => {
                   </Button>
                 </PopoverTrigger>
                 <PopoverContent className="w-auto p-0 rounded-3xl shadow-2xl border border-slate-100" align="end">
-                  <Calendar
-                    initialFocus
-                    mode={dateFilterType === 'single' ? 'single' : 'range'}
-                    selected={dateFilterType === 'single' ? singleDate : (date as any)}
-                    onSelect={(val: any) => {
-                      if (dateFilterType === 'single') {
-                        setSingleDate(val);
-                      } else {
-                        setDate(val || { from: undefined, to: undefined });
-                      }
-                    }}
-                    numberOfMonths={dateFilterType === 'single' ? 1 : 2}
-                    locale={es}
-                  />
+                  {dateFilterType === 'single' ? (
+                    <Calendar
+                      initialFocus
+                      mode="single"
+                      selected={singleDate}
+                      onSelect={(val) => setSingleDate(val)}
+                      numberOfMonths={1}
+                      locale={es}
+                    />
+                  ) : (
+                    <Calendar
+                      initialFocus
+                      mode="range"
+                      selected={date}
+                      onSelect={(val) => setDate(val || { from: undefined, to: undefined })}
+                      numberOfMonths={2}
+                      locale={es}
+                    />
+                  )}
                 </PopoverContent>
               </Popover>
             </div>
@@ -1086,7 +1096,7 @@ const PurchaseOrderManagement = () => {
                           let summaryTax = 0;
                           let summaryTotal = 0;
 
-                          items.forEach((item: any) => {
+                          items.forEach((item) => {
                             const qty = Number(item.quantity || 0);
                             const unitPrice = Number(item.unit_price || 0);
                             const sub = (item.subtotal !== undefined && item.subtotal !== null && Number(item.subtotal) > 0)
@@ -1192,7 +1202,7 @@ const PurchaseOrderManagement = () => {
                                               </TableRow>
                                             </TableHeader>
                                             <TableBody>
-                                              {items.map((item: any, idx: number) => {
+                                              {items.map((item, idx: number) => {
                                                 const qty = Number(item.quantity || 0);
                                                 const unitPrice = Number(item.unit_price || 0);
                                                 const subtotal = (item.subtotal !== undefined && item.subtotal !== null && Number(item.subtotal) > 0)

@@ -269,7 +269,12 @@ const PurchaseOrderDetails = () => {
       const targetPaymentTerms = isCreditApprove ? 'Crédito' : 'Contado';
       const targetCreditDays = isCreditApprove ? creditDaysApprove : 0;
 
-      const updates: any = { 
+      const updates: {
+        status: string;
+        payment_terms: string;
+        credit_days: number;
+        reception_status?: string;
+      } = { 
         status: targetStatus,
         payment_terms: targetPaymentTerms,
         credit_days: targetCreditDays
@@ -319,7 +324,7 @@ const PurchaseOrderDetails = () => {
       );
       queryClient.invalidateQueries({ queryKey: ['purchaseOrderDetails', id] });
       queryClient.invalidateQueries({ queryKey: ['purchaseOrders'] });
-    } catch (error: any) {
+    } catch (error: unknown) {
       const errorMessage = error instanceof Error ? error.message : 'Error al aprobar la orden.';
       showError(errorMessage);
     } finally {
@@ -346,7 +351,7 @@ const PurchaseOrderDetails = () => {
       showSuccess('Orden de Compra marcada como pagada exitosamente.');
       queryClient.invalidateQueries({ queryKey: ['purchaseOrderDetails', id] });
       queryClient.invalidateQueries({ queryKey: ['purchaseOrders'] });
-    } catch (error: any) {
+    } catch (error: unknown) {
       const errorMessage = error instanceof Error ? error.message : 'Error al registrar el pago.';
       showError(errorMessage);
     } finally {
@@ -395,7 +400,10 @@ const PurchaseOrderDetails = () => {
 
     const toastId = showLoading(`Cambiando estado a ${STATUS_TRANSLATIONS[newStatus] || newStatus}...`);
     try {
-      const success = await purchaseOrderService.updateStatus(order.id, newStatus as any);
+      const success = await purchaseOrderService.updateStatus(
+        order.id,
+        newStatus as Parameters<typeof purchaseOrderService.updateStatus>[1]
+      );
       if (success) {
         showSuccess(`Estado cambiado a ${STATUS_TRANSLATIONS[newStatus] || newStatus} exitosamente.`);
         queryClient.invalidateQueries({ queryKey: ['purchaseOrderDetails', id] });
@@ -405,8 +413,8 @@ const PurchaseOrderDetails = () => {
       } else {
         throw new Error('Error al actualizar el estado.');
       }
-    } catch (error: any) {
-      showError(error.message || 'Error al cambiar el estado.');
+    } catch (error: unknown) {
+      showError(error instanceof Error ? error.message : 'Error al cambiar el estado.');
     } finally {
       dismissToast(toastId);
     }

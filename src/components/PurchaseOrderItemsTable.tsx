@@ -112,7 +112,7 @@ const PurchaseOrderItemsTable: React.FC<PurchaseOrderItemsTableProps> = ({
   });
 
   const associatedMaterialIds = useMemo(() => {
-    return new Set<string>(supplierMaterialsList.map((m: any) => m.id));
+    return new Set<string>((supplierMaterialsList as Array<{ id: string }>).map((m) => m.id));
   }, [supplierMaterialsList]);
 
   // Top suggested materials for horizontal chip bar
@@ -140,7 +140,18 @@ const PurchaseOrderItemsTable: React.FC<PurchaseOrderItemsTableProps> = ({
     const associatedIds = new Set(associated.map(m => m.id));
     const all = await searchMaterials(query);
 
-    const results: any[] = [];
+    interface MaterialSearchGroupItem {
+      id: string;
+      name: string;
+      code?: string;
+      category?: string | null;
+      unit?: string | null;
+      unit_id?: string | null;
+      is_exempt?: boolean | null;
+      specification?: string | null;
+      group: string;
+    }
+    const results: MaterialSearchGroupItem[] = [];
     associated.forEach(m => {
       results.push({
         ...m,
@@ -161,10 +172,19 @@ const PurchaseOrderItemsTable: React.FC<PurchaseOrderItemsTableProps> = ({
   }, [supplierId]);
 
   // Handler for material created on the fly
-  const handleMaterialAdded = (material: any) => {
+  const handleMaterialAdded = (material: {
+    id: string;
+    name: string;
+    code?: string | null;
+    category?: string | null;
+    unit?: string | null;
+    unit_id?: string | null;
+    is_exempt?: boolean | null;
+    specification?: string;
+  }) => {
     refetchAssociated();
-    const validUnits = filterUnitsForCategory(material.category, units);
-    const matchedUnit = validUnits.find((u: any) => u.id === material.unit_id || u.name === material.unit) || validUnits[0] || units[0];
+    const validUnits = filterUnitsForCategory(material.category || undefined, units);
+    const matchedUnit = validUnits.find((u) => u.id === material.unit_id || u.name === material.unit) || validUnits[0] || units[0];
 
     const formattedItem: PurchaseOrderItemForm = {
       material_id: material.id,
@@ -270,9 +290,18 @@ const PurchaseOrderItemsTable: React.FC<PurchaseOrderItemsTableProps> = ({
   };
 
   // Handler for clicking a suggested chip
-  const handleAddSuggestedMaterial = (mat: any) => {
-    const validUnits = filterUnitsForCategory(mat.category, units);
-    const defaultUnit = validUnits.find((u: any) => u.name === mat.unit || u.id === mat.unit_id) || validUnits[0] || units[0];
+  const handleAddSuggestedMaterial = (mat: {
+    id: string;
+    name: string;
+    code?: string | null;
+    category?: string | null;
+    unit?: string | null;
+    unit_id?: string | null;
+    is_exempt?: boolean | null;
+    specification?: string;
+  }) => {
+    const validUnits = filterUnitsForCategory(mat.category || undefined, units);
+    const defaultUnit = validUnits.find((u) => u.name === mat.unit || u.id === mat.unit_id) || validUnits[0] || units[0];
 
     const newItem: PurchaseOrderItemForm = {
       material_id: mat.id,
@@ -1101,7 +1130,16 @@ const PurchaseOrderItemsTable: React.FC<PurchaseOrderItemsTableProps> = ({
           </div>
 
           <div className="flex items-center gap-2 overflow-x-auto pb-1 scrollbar-none">
-            {topSuggestedMaterials.map((mat: any) => {
+            {(topSuggestedMaterials as Array<{
+              id: string;
+              name: string;
+              code?: string | null;
+              category?: string | null;
+              unit?: string | null;
+              unit_id?: string | null;
+              is_exempt?: boolean | null;
+              specification?: string;
+            }>).map((mat) => {
               const isAlreadyAdded = existingMaterialIds.has(mat.id);
               return (
                 <button

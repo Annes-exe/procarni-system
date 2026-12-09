@@ -18,7 +18,8 @@ import { isGenericRif } from '@/utils/validators';
 import { useIsMobile, useIsTablet } from '@/hooks/use-mobile';
 import { useSession } from '@/components/SessionContextProvider';
 import { showSuccess, showError } from '@/utils/toast';
-import { QuoteEntry } from '@/integrations/supabase/types';
+import { QuoteEntry, Supplier } from '@/integrations/supabase/types';
+import { UnitOfMeasure } from '@/integrations/supabase/services/unitService';
 import { PriceAlert } from './PriceAlert';
 
 interface MaterialSearchResult {
@@ -31,10 +32,10 @@ interface MaterialSearchResult {
 interface MaterialQuoteComparisonRowProps {
   material: MaterialSearchResult;
   quotes: QuoteEntry[];
-  allUnits: any[];
+  allUnits: UnitOfMeasure[];
   onAddQuote: (supplierId?: string, supplierName?: string) => void;
   onRemoveQuote: (quoteIndex: number) => void;
-  onQuoteChange: (quoteIndex: number, field: keyof QuoteEntry, value: any) => void;
+  onQuoteChange: (quoteIndex: number, field: keyof QuoteEntry, value: QuoteEntry[keyof QuoteEntry]) => void;
   onRemoveMaterial: () => void;
 }
 
@@ -73,8 +74,8 @@ const MaterialQuoteComparisonRow: React.FC<MaterialQuoteComparisonRowProps> = ({
 
   const supplierOptions = useMemo(() => {
     const associated = associatedSuppliers || [];
-    const associatedIds = new Set(associated.map((s: any) => s.id));
-    const others = allSuppliers?.filter((s: any) => !associatedIds.has(s.id)) || [];
+    const associatedIds = new Set(associated.map((s) => s.id));
+    const others = allSuppliers?.filter((s) => !associatedIds.has(s.id)) || [];
     return { associated, others };
   }, [allSuppliers, associatedSuppliers]);
 
@@ -143,14 +144,14 @@ const MaterialQuoteComparisonRow: React.FC<MaterialQuoteComparisonRowProps> = ({
     quote, 
     index 
   }: { 
-    quote: any, 
+    quote: QuoteEntry, 
     index: number 
   }) => {
     const [open, setOpen] = useState(false);
     const [isSupplierDialogOpen, setIsSupplierDialogOpen] = useState(false);
     const queryClient = useQueryClient();
 
-    const handleSupplierCreated = async (newSupplier: any) => {
+    const handleSupplierCreated = async (newSupplier: Supplier) => {
       await queryClient.invalidateQueries({ queryKey: ['allSuppliers'] });
       handleSupplierChange(index, newSupplier.id, newSupplier.name);
       setIsSupplierDialogOpen(false);
@@ -351,7 +352,7 @@ const MaterialQuoteComparisonRow: React.FC<MaterialQuoteComparisonRowProps> = ({
                             materialId={material.id}
                             unitId={quote.unit_id}
                             currentPrice={quote.unitPrice || 0}
-                            currency={quote.currency as any}
+                            currency={quote.currency}
                             exchangeRate={quote.exchangeRate}
                           />
                         </div>
@@ -361,7 +362,7 @@ const MaterialQuoteComparisonRow: React.FC<MaterialQuoteComparisonRowProps> = ({
                           <div className="flex gap-2">
                             <Select
                               value={quote.currency}
-                              onValueChange={(value) => onQuoteChange(quote.originalIndex, 'currency', value as any)}
+                              onValueChange={(value) => onQuoteChange(quote.originalIndex, 'currency', value as 'USD' | 'VES' | 'EUR')}
                             >
                               <SelectTrigger className="h-9 w-20 text-xs shrink-0">
                                 <SelectValue />
@@ -510,7 +511,7 @@ const MaterialQuoteComparisonRow: React.FC<MaterialQuoteComparisonRowProps> = ({
                               materialId={material.id}
                               unitId={quote.unit_id}
                               currentPrice={quote.unitPrice || 0}
-                              currency={quote.currency as any}
+                              currency={quote.currency}
                               exchangeRate={quote.exchangeRate}
                             />
                           </TableCell>

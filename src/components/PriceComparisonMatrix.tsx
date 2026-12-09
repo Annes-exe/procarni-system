@@ -142,7 +142,7 @@ export default function PriceComparisonMatrix() {
           setComparisonName(comparison.name);
           setSaveName(comparison.name);
           if (comparison.base_currency) {
-            setCurrency(comparison.base_currency as any);
+            setCurrency(comparison.base_currency as 'USD' | 'VES');
           }
           if (comparison.global_exchange_rate) {
             setUsdRate(Number(comparison.global_exchange_rate));
@@ -180,8 +180,8 @@ export default function PriceComparisonMatrix() {
             });
             setCustomPrices(customPricesMap);
           }
-        } catch (err: any) {
-          toast.error(err.message || 'Error al cargar la matriz guardada.');
+        } catch (err: unknown) {
+          toast.error(err instanceof Error ? err.message : 'Error al cargar la matriz guardada.');
         }
       }
       loadSavedMatrix();
@@ -205,7 +205,7 @@ export default function PriceComparisonMatrix() {
       // 1. Prepare Header
       const headerData = {
         name: nameToSave,
-        base_currency: currency as any,
+        base_currency: currency as 'USD' | 'VES',
         global_exchange_rate: usdRate,
         user_id: session.user.id,
         type: 'price_matrix',
@@ -241,7 +241,17 @@ export default function PriceComparisonMatrix() {
       }
 
       // 2. Prepare items payload
-      const itemsPayload: any[] = [];
+      type MatrixQuotePayload = {
+        selectedSuppliers?: string[];
+        pinnedMaterials?: string[];
+        customPrices?: Record<string, number>;
+      };
+      const itemsPayload: Array<{
+        comparison_id: string;
+        material_id: string | null;
+        material_name: string;
+        quotes: MatrixQuotePayload;
+      }> = [];
 
       // Add metadata item
       itemsPayload.push({
@@ -251,7 +261,7 @@ export default function PriceComparisonMatrix() {
         quotes: {
           selectedSuppliers: selectedSuppliers,
           pinnedMaterials: pinnedMaterials,
-        } as any,
+        },
       });
 
       // Add items with custom prices
@@ -264,14 +274,14 @@ export default function PriceComparisonMatrix() {
           material_name: name,
           quotes: {
             customPrices: customPrices[matId]
-          } as any,
+          },
         });
       });
 
       // Insert items
       const { error: itemsErr } = await supabase
         .from('quote_comparison_items')
-        .insert(itemsPayload);
+        .insert(itemsPayload as unknown as never[]);
       if (itemsErr) throw itemsErr;
 
       toast.success(`Matriz "${nameToSave}" guardada exitosamente.`);
@@ -281,9 +291,9 @@ export default function PriceComparisonMatrix() {
       if (!loadId) {
         setSearchParams({ loadId: activeId });
       }
-    } catch (err: any) {
+    } catch (err: unknown) {
       console.error(err);
-      toast.error(err.message || 'Error al guardar la matriz.');
+      toast.error(err instanceof Error ? err.message : 'Error al guardar la matriz.');
     }
   };
 

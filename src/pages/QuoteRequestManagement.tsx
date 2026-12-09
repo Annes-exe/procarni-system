@@ -89,8 +89,8 @@ const QuoteRequestManagement = () => {
       setIsRejectDialogOpen(false);
       setRequestToReject(null);
     },
-    onError: (err: any) => {
-      showError(`Error al rechazar solicitud: ${err.message}`);
+    onError: (err: unknown) => {
+      showError(`Error al rechazar solicitud: ${err instanceof Error ? err.message : 'Error desconocido'}`);
       setIsRejectDialogOpen(false);
       setRequestToReject(null);
     },
@@ -99,7 +99,11 @@ const QuoteRequestManagement = () => {
   // Fetch Requests based on Mode
   const { data: quoteRequests, isLoading, error } = useQuery({
     queryKey: ['quoteRequests', isHistoryMode ? 'History' : 'Active', onlyRawMaterials],
-    queryFn: async () => await quoteRequestService.getAll(isHistoryMode ? 'History' : 'Active' as any, onlyRawMaterials),
+    queryFn: async () =>
+      await quoteRequestService.getAll(
+        (isHistoryMode ? 'History' : 'Active') as Parameters<typeof quoteRequestService.getAll>[0],
+        onlyRawMaterials
+      ),
     enabled: !!session,
   });
 
@@ -325,7 +329,16 @@ const QuoteRequestManagement = () => {
     );
   }
 
-  const renderActions = (request: any) => {
+  type QuoteRequestListRow = NonNullable<typeof quoteRequests>[number] & {
+    quote_request_items?: Array<{
+      material_name?: string | null;
+      description?: string | null;
+      quantity?: number | null;
+      unit?: string | null;
+    }>;
+  };
+
+  const renderActions = (request: QuoteRequestListRow) => {
     const isEditable = request.status === 'Draft';
     const isArchived = request.status === 'Archived';
 
@@ -392,7 +405,7 @@ const QuoteRequestManagement = () => {
     );
   };
 
-  const renderMobileCard = (request: any) => {
+  const renderMobileCard = (request: QuoteRequestListRow) => {
     const isExpanded = expandedRowId === request.id;
     const items = request.quote_request_items || [];
 
@@ -469,7 +482,7 @@ const QuoteRequestManagement = () => {
               <p className="text-xs text-slate-400 italic py-1 text-center">No hay ítems registrados en esta solicitud.</p>
             ) : (
               <div className="space-y-2">
-                {items.map((item: any, idx: number) => {
+                {items.map((item, idx: number) => {
                   const matName = item.material_name || item.materials?.name || 'Material S/N';
                   return (
                     <div key={item.id || idx} className="bg-slate-50/70 p-2.5 rounded-xl border border-slate-100 text-xs space-y-1">
@@ -800,7 +813,7 @@ const QuoteRequestManagement = () => {
                       <TableBody>
                         {filteredQuoteRequests.map((request) => {
                           const isExpanded = expandedRowId === request.id;
-                          const items = (request as any).quote_request_items || [];
+                          const items = (request as QuoteRequestListRow).quote_request_items || [];
 
                           return (
                             <React.Fragment key={request.id}>
@@ -882,7 +895,7 @@ const QuoteRequestManagement = () => {
                                               </TableRow>
                                             </TableHeader>
                                             <TableBody>
-                                              {items.map((item: any, idx: number) => {
+                                              {items.map((item, idx: number) => {
                                                 const matName = item.material_name || item.materials?.name || 'Material S/N';
                                                 return (
                                                   <TableRow key={item.id || idx} className="hover:bg-slate-50/50 border-b border-slate-100/60 last:border-b-0">

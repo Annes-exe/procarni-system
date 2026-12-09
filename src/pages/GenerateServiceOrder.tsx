@@ -244,7 +244,7 @@ const GenerateServiceOrder = () => {
     });
   };
 
-  const handleSparePartItemChange = (groupIndex: number, itemIndex: number, field: keyof SparePartItem, value: any) => {
+  const handleSparePartItemChange = (groupIndex: number, itemIndex: number, field: keyof SparePartItem, value: SparePartItem[keyof SparePartItem]) => {
     setSparePartsGroups(prev => {
       const newGroups = [...prev];
       newGroups[groupIndex].items[itemIndex] = {
@@ -255,7 +255,18 @@ const GenerateServiceOrder = () => {
     });
   };
 
-  const handleSparePartMaterialSelect = (groupIndex: number, itemIndex: number, material: any) => {
+  const handleSparePartMaterialSelect = (
+    groupIndex: number,
+    itemIndex: number,
+    material: {
+      id: string;
+      name: string;
+      specification?: string | null;
+      unit?: string | null;
+      unit_id?: string | null;
+      is_exempt?: boolean | null;
+    }
+  ) => {
     setSparePartsGroups(prev => {
       const newGroups = [...prev];
       newGroups[groupIndex].items[itemIndex] = {
@@ -279,8 +290,7 @@ const GenerateServiceOrder = () => {
 
     // Flatten all spare parts items to calculate their totals
     const allSpareParts = sparePartsGroups.flatMap(g => g.items);
-    // Cast as any because calculateTotals expects specific fields, which match SparePartItem structurally
-    const materialsTotals = calculateTotals(allSpareParts as any);
+    const materialsTotals = calculateTotals(allSpareParts as unknown as Parameters<typeof calculateTotals>[0]);
 
     return {
       baseImponible: serviceTotals.baseImponible + materialsTotals.baseImponible,
@@ -643,14 +653,14 @@ const GenerateServiceOrder = () => {
                     </AccordionTrigger>
                     <AccordionContent className="pt-2 pb-6">
                       <PurchaseOrderItemsTable
-                        items={group.items as any}
+                        items={group.items as unknown as Parameters<typeof PurchaseOrderItemsTable>[0]['items']}
                         supplierId={group.supplierId}
                         supplierName={group.supplierName}
                         currency={currency}
                         exchangeRate={exchangeRate}
                         onAddItem={() => handleAddSparePartItem(groupIndex)}
                         onRemoveItem={(itemIndex) => handleRemoveSparePartItem(groupIndex, itemIndex)}
-                        onItemChange={(itemIndex, field, value) => handleSparePartItemChange(groupIndex, itemIndex, field as any, value)}
+                        onItemChange={(itemIndex, field, value) => handleSparePartItemChange(groupIndex, itemIndex, field as keyof SparePartItem, value as SparePartItem[keyof SparePartItem])}
                         onMaterialSelect={(itemIndex, material) => handleSparePartMaterialSelect(groupIndex, itemIndex, material)}
                         hideHeader={true}
                         showAddButton={false}
