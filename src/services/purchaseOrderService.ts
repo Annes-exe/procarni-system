@@ -679,7 +679,7 @@ export const purchaseOrderService = {
         }
     },
 
-    getBySupplierId: async (supplierId: string): Promise<unknown[]> => {
+    getBySupplierId: async (supplierId: string): Promise<PurchaseOrderWithRelations[]> => {
         try {
             const { data, error } = await supabase
                 .from('purchase_orders')
@@ -691,7 +691,7 @@ export const purchaseOrderService = {
                 console.error('[purchaseOrderService.getBySupplierId] Error:', error);
                 return [];
             }
-            return data || [];
+            return (data || []) as unknown as PurchaseOrderWithRelations[];
         } catch (err) {
             console.warn('[purchaseOrderService.getBySupplierId] Fetch error:', err);
             return [];
